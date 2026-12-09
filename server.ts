@@ -25,6 +25,8 @@ const ALLOWED_LANGS = new Set(['auto', 'ko', 'en', 'ja', 'zh', 'es', 'fr', 'de',
 interface RankingEntry {
   playerId: string;
   nickname: string;
+  pin4?: string;
+  title?: string;
   bestScore: number;
   bestEndless: number;
   storyCleared: number;
@@ -33,8 +35,26 @@ interface RankingEntry {
   mysteryCount: number;
   totalPower: number;
   deck: string[];
+  inBattle?: boolean;
   lastSeen: number;
   updatedAt: number;
+}
+
+interface AccountRecord {
+  username: string;
+  pin4: string;
+  playerId: string;
+  createdAt: number;
+  lastLoginAt: number;
+}
+
+interface LiveCommand {
+  id: string;
+  kind: string;
+  count: number;
+  hpMult: number;
+  message: string;
+  sentAt: number;
 }
 
 interface AdminGift {
@@ -54,12 +74,16 @@ interface AdminGift {
 interface RankingsStore {
   version: number;
   players: Record<string, RankingEntry>;
+  accounts: Record<string, AccountRecord>;
   gifts: Record<string, AdminGift[]>;
+  liveCommands: Record<string, LiveCommand[]>;
   notice: string;
 }
 
 const ADMIN_PIN = process.env.ADMIN_PIN || 'star2026';
-let store: RankingsStore = { version: 2, players: {}, gifts: {}, notice: '' };
+const PIN4_RE = /^\d{4}$/;
+let store: RankingsStore = { version: 3, players: {}, accounts: {}, gifts: {}, liveCommands: {}, notice: '' };
+const liveBattleSnapshots = new Map<string, Record<string, unknown>>();
 let saveInFlight: Promise<void> = Promise.resolve();
 
 // ---------------------------------------------------------------------------
@@ -139,9 +163,11 @@ async function loadRankings(): Promise<void> {
     const parsed = JSON.parse(raw) as Partial<RankingsStore>;
     if (parsed && typeof parsed.players === 'object' && parsed.players !== null) {
       store = {
-        version: 2,
+        version: 3,
         players: parsed.players,
+        accounts: (parsed.accounts && typeof parsed.accounts === 'object') ? parsed.accounts : {},
         gifts: (parsed.gifts && typeof parsed.gifts === 'object') ? parsed.gifts : {},
+        liveCommands: (parsed.liveCommands && typeof parsed.liveCommands === 'object') ? parsed.liveCommands : {},
         notice: typeof parsed.notice === 'string' ? parsed.notice : '',
       };
     }
@@ -150,7 +176,7 @@ async function loadRankings(): Promise<void> {
     if (code !== 'ENOENT') {
       console.warn('[Rankings] Failed to load rankings.json, starting fresh:', err);
     }
-    store = { version: 2, players: {}, gifts: {}, notice: '' };
+    store = { version: 3, players: {}, accounts: {}, gifts: {}, liveCommands: {}, notice: '' };
   }
 }
 
@@ -271,9 +297,17 @@ app.post('/api/rankings/sync', rateLimitMiddleware, async (req: Request, res: Re
   const incomingPower = clampInt(body.totalPower, 0, 999_999_999);
   const deck = sanitizeDeck(body.deck);
 
+  const liveBattle = (body.liveBattle && typeof body.liveBattle === 'object' && (body.liveBattle as Record<string, unknown>).inBattle)
+    ? { ...(body.liveBattle as Record<string, unknown>), updatedAt: now }
+    : null;
+  if (liveBattle) liveBattleSnapshots.set(playerId, liveBattle);
+  else if (body.liveBattle === null) liveBattleSnapshots.delete(playerId);
+
   const nextEntry: RankingEntry = {
     playerId,
     nickname,
+    pin4: PIN4_RE.test(String(body.pin4 || '')) ? String(body.pin4) : (prev?.pin4 || '----'),
+    title: typeof body.title === 'string' ? sanitizeNickname(body.title) : (prev?.title || ''),
     // 단조 증가(Math.max)로 최고 기록 보호
     bestScore: Math.max(prev?.bestScore ?? 0, incomingScore),
     bestEndless: Math.max(prev?.bestEndless ?? 0, incomingEndless),
@@ -283,6 +317,7 @@ app.post('/api/rankings/sync', rateLimitMiddleware, async (req: Request, res: Re
     mysteryCount: Math.max(prev?.mysteryCount ?? 0, incomingMystery),
     totalPower: Math.max(prev?.totalPower ?? 0, incomingPower),
     deck: deck.length > 0 ? deck : prev?.deck ?? [],
+    inBattle: Boolean(liveBattle),
     lastSeen: now,
     updatedAt: now,
   };
@@ -290,9 +325,9 @@ app.post('/api/rankings/sync', rateLimitMiddleware, async (req: Request, res: Re
   store.players[playerId] = nextEntry;
 
   const pendingGifts = Array.isArray(store.gifts[playerId]) ? store.gifts[playerId] : [];
-  if (pendingGifts.length > 0) {
-    delete store.gifts[playerId];
-  }
+  if (pendingGifts.length > 0) delete store.gifts[playerId];
+  const liveCommands = Array.isArray(store.liveCommands[playerId]) ? store.liveCommands[playerId] : [];
+  if (liveCommands.length > 0) delete store.liveCommands[playerId];
 
   await persistRankings();
 
@@ -311,8 +346,44 @@ app.post('/api/rankings/sync', rateLimitMiddleware, async (req: Request, res: Re
     totalCount: entries.length,
     notice: store.notice || '',
     pendingGifts,
+    liveCommands,
     player: nextEntry,
   });
+});
+
+// 회원가입 / 로그인 (이름 + 4자리 비밀번호)
+app.post('/api/auth', rateLimitMiddleware, async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const action = String(body.action || '');
+  const now = Date.now();
+  const uname = sanitizeNickname(body.username);
+  const pin4 = String(body.pin4 || '').trim();
+  const key = uname.toLowerCase();
+
+  if (action === 'auth_register') {
+    if (uname.length < 2) { res.json({ ok: false, error: '이름은 2~18자로 입력해 주세요.' }); return; }
+    if (!PIN4_RE.test(pin4)) { res.json({ ok: false, error: '비밀번호는 숫자 4자리(0000~9999)여야 합니다.' }); return; }
+    if (store.accounts[key]) { res.json({ ok: false, error: '이미 사용 중인 이름입니다. 로그인을 이용해 주세요.' }); return; }
+    const newPid = (typeof body.playerId === 'string' && PLAYER_ID_RE.test(body.playerId))
+      ? body.playerId
+      : `sg_${Math.random().toString(36).slice(2, 10)}${now.toString(36).slice(-5)}`;
+    store.accounts[key] = { username: uname, pin4, playerId: newPid, createdAt: now, lastLoginAt: now };
+    await persistRankings();
+    res.json({ ok: true, username: uname, pin4, playerId: newPid });
+    return;
+  }
+
+  if (action === 'auth_login') {
+    const rec = store.accounts[key];
+    if (!rec) { res.json({ ok: false, error: '존재하지 않는 이름입니다. 아래 [회원가입]을 이용해 주세요.' }); return; }
+    if (rec.pin4 !== pin4) { res.json({ ok: false, error: '4자리 비밀번호가 일치하지 않습니다.' }); return; }
+    rec.lastLoginAt = now;
+    await persistRankings();
+    res.json({ ok: true, username: rec.username, pin4: rec.pin4, playerId: rec.playerId });
+    return;
+  }
+
+  res.status(400).json({ ok: false, error: 'Invalid auth action' });
 });
 
 // 관리자 API (접속자/과거 접속자 관리 · 보상 지급 · 삭제 · 공지)
@@ -331,14 +402,51 @@ app.post('/api/admin', rateLimitMiddleware, async (req: Request, res: Response) 
   }
 
   if (action === 'admin_list') {
+    const pinByPid = new Map<string, string>();
+    for (const acc of Object.values(store.accounts)) pinByPid.set(acc.playerId, acc.pin4);
     const players = Object.values(store.players)
-      .map((p) => ({
-        ...p,
-        online: now - p.lastSeen <= ACTIVE_WINDOW_MS,
-        pendingGiftCount: Array.isArray(store.gifts[p.playerId]) ? store.gifts[p.playerId].length : 0,
-      }))
-      .sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0) || b.lastSeen - a.lastSeen);
+      .map((p) => {
+        const isOn = now - p.lastSeen <= ACTIVE_WINDOW_MS;
+        return {
+          ...p,
+          pin4: pinByPid.get(p.playerId) || p.pin4 || '----',
+          online: isOn,
+          inBattle: Boolean(isOn && p.inBattle),
+          pendingGiftCount: Array.isArray(store.gifts[p.playerId]) ? store.gifts[p.playerId].length : 0,
+        };
+      })
+      .sort((a, b) => (b.inBattle ? 1 : 0) - (a.inBattle ? 1 : 0) || (b.online ? 1 : 0) - (a.online ? 1 : 0) || b.lastSeen - a.lastSeen);
     res.json({ ok: true, serverTime: now, players, notice: store.notice || '' });
+    return;
+  }
+
+  if (action === 'admin_spectate') {
+    const spId = String(body.targetPlayerId || '').trim();
+    const pInfo = store.players[spId] || null;
+    res.json({
+      ok: true,
+      serverTime: now,
+      player: pInfo ? { playerId: pInfo.playerId, nickname: pInfo.nickname, online: now - pInfo.lastSeen <= ACTIVE_WINDOW_MS } : null,
+      battle: liveBattleSnapshots.get(spId) || null,
+    });
+    return;
+  }
+
+  if (action === 'admin_spawn') {
+    const spTarget = String(body.targetPlayerId || '').trim();
+    if (!PLAYER_ID_RE.test(spTarget)) { res.status(400).json({ ok: false, error: '잘못된 대상 playerId입니다.' }); return; }
+    const cmd: LiveCommand = {
+      id: `cmd_${now}_${Math.floor(Math.random() * 9999)}`,
+      kind: sanitizeNickname(body.kind || 'boss'),
+      count: clampInt(body.count, 1, 30),
+      hpMult: Math.max(0.5, Math.min(20, Number(body.hpMult) || 1)),
+      message: sanitizeNickname(body.message || '관리자가 전장에 이벤트를 발동했습니다!'),
+      sentAt: now,
+    };
+    if (!Array.isArray(store.liveCommands[spTarget])) store.liveCommands[spTarget] = [];
+    store.liveCommands[spTarget].push(cmd);
+    await persistRankings();
+    res.json({ ok: true, command: cmd });
     return;
   }
 
