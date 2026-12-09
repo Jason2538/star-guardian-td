@@ -1264,8 +1264,9 @@ const STORY_STAGES = [];
 for (const cm of STORY_CHAPTER_META) {
   for (let sub = 1; sub <= 5; sub++) {
     const idx = (cm.ch - 1) * 5 + sub; // 1..100
-    const waves = Math.min(24, 3 + Math.floor(idx * 0.21) + (sub === 5 ? 2 : 0));
-    const power = +(0.88 + Math.pow(idx - 1, 1.38) * 0.14).toFixed(2);
+    // 1-1은 10웨이브부터 시작해 조금씩 자연스럽게 증가 (10W -> 36W)
+    const waves = 10 + Math.floor((idx - 1) * 0.25) + (sub === 5 ? 2 : 0);
+    const power = +(0.90 + Math.pow(idx - 1, 1.32) * 0.12).toFixed(2);
     const firstGems = 160 + idx * 35 + (sub === 5 ? 180 : 0);
     const clearGems = 80 + idx * 16 + (sub === 5 ? 80 : 0);
     const matRolls = Math.min(20, 2 + Math.floor(idx / 6));
@@ -1998,27 +1999,27 @@ function getHeroEffectiveStats(heroId, stars = 0) {
 // ============================================================================
 
 const cam = {
-  yaw: 0.62,
-  pitch: 0.72,
-  zoom: 1.08,
-  targetYaw: 0.62,
-  targetPitch: 0.72,
-  targetZoom: 1.08,
-  minZoom: 0.52,
-  maxZoom: 2.95, // 고배율 확대 지원
+  yaw: -0.62,
+  pitch: 0.78,
+  zoom: 1.0,
+  targetYaw: -0.62,
+  targetPitch: 0.78,
+  targetZoom: 1.0,
+  minZoom: 0.48,
+  maxZoom: 3.20, // 초근접 3.2배 확대 지원
   shake: 0,
 };
 
 function nudgeCamera(dyaw, dpitch, dzoom) {
   cam.targetYaw += dyaw;
-  cam.targetPitch = Math.max(0.30, Math.min(1.24, cam.targetPitch + dpitch));
+  cam.targetPitch = Math.max(0.36, Math.min(1.32, cam.targetPitch + dpitch));
   cam.targetZoom = Math.max(cam.minZoom, Math.min(cam.maxZoom, cam.targetZoom + dzoom));
 }
 
 function resetCamera() {
-  cam.targetYaw = 0.62;
-  cam.targetPitch = 0.72;
-  cam.targetZoom = 1.08;
+  cam.targetYaw = -0.62;
+  cam.targetPitch = 0.78;
+  cam.targetZoom = 1.0;
 }
 
 /** 3D 월드 좌표 (wx, wy=높이, wz) -> 2D 원근 투영 스크린 좌표 */
@@ -3743,10 +3744,10 @@ function stepBattle(dt) {
   const b = battle;
   if (!b || b.ended) return;
 
-  // 카메라 부드러운 보간 & 화면 흔들림 감쇠
-  cam.yaw += (cam.targetYaw - cam.yaw) * Math.min(1, dt * 10);
-  cam.pitch += (cam.targetPitch - cam.pitch) * Math.min(1, dt * 10);
-  cam.zoom += (cam.targetZoom - cam.zoom) * Math.min(1, dt * 10);
+  // 카메라 부드러운 보간 & 화면 흔들림 감쇠 (rotower 동일 12배속 보간)
+  cam.yaw += (cam.targetYaw - cam.yaw) * Math.min(1, dt * 12);
+  cam.pitch += (cam.targetPitch - cam.pitch) * Math.min(1, dt * 12);
+  cam.zoom += (cam.targetZoom - cam.zoom) * Math.min(1, dt * 12);
   if (cam.shake > 0) cam.shake = Math.max(0, cam.shake - dt * 2.4);
 
   const simDt = dt * b.speed;
@@ -4395,6 +4396,7 @@ function initBattleInputs() {
     }
     if (camPointerId === null) {
       camPointerId = e.pointerId;
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
       moved = false;
       startX = lastX = e.clientX;
       startY = lastY = e.clientY;
@@ -4418,10 +4420,10 @@ function initBattleInputs() {
       const dy = e.clientY - lastY;
       if (Math.hypot(e.clientX - startX, e.clientY - startY) > 7) moved = true;
       if (moved) {
-        // 자연스러운 손잡이 방향: 오른쪽으로 드래그 -> 보드 앞면이 오른쪽으로 따라 회전 (-dx)
+        // rotower 동일 자연스러운 손잡이 방향: targetYaw -= dx * 0.0065, targetPitch += dy * 0.0055
         const invX = playerData?.settings?.invertCamX ? 1 : -1;
         const invY = playerData?.settings?.invertCamY ? -1 : 1;
-        nudgeCamera(dx * 0.0068 * invX, dy * 0.0046 * invY, 0);
+        nudgeCamera(dx * 0.0065 * invX, dy * 0.0055 * invY, 0);
       }
       lastX = e.clientX; lastY = e.clientY;
     } else if (camPointerId === null && e.pointerType === 'mouse') {
@@ -4728,15 +4730,7 @@ function renderPlayTab() {
     <button class="map-chip ${s.map === m.id ? 'active' : ''}" onclick="setSetting('map','${m.id}')">${m.icon} ${m.name}</button>
   `).join('');
 
-  const chapterTabs = STORY_CHAPTER_META.map((cm) => {
-    const chStages = STORY_STAGES.filter((st) => st.chapter === cm.ch);
-    const chCleared = chStages.filter((st) => playerData.storyCleared.includes(st.id)).length;
-    return `<button class="map-chip ${currentStoryChapter === cm.ch ? 'active' : ''}" onclick="currentStoryChapter=${cm.ch}; renderLobbyTab();">Ch.${cm.ch} (${chCleared}/5)</button>`;
-  }).join('');
-
-  const curChapterStages = STORY_STAGES.filter((st) => st.chapter === currentStoryChapter);
-  const storyCards = curChapterStages.map((st) => {
-    const idx = STORY_STAGES.indexOf(st);
+  const storyCards = STORY_STAGES.map((st, idx) => {
     const cleared = playerData.storyCleared.includes(st.id);
     const unlocked = idx === 0 || playerData.storyCleared.includes(STORY_STAGES[idx - 1].id);
     const m = MAP_THEMES[st.map];
@@ -4823,9 +4817,8 @@ function renderPlayTab() {
     </div>
 
     <div class="panel">
-      <div class="rbx-ribbon green"><span>📖 스토리 모드 (${STORY_STAGES.length}개 스테이지 · ${playerData.storyCleared.length}/${STORY_STAGES.length} 클리어)</span><span>챕터 1 ~ 20</span></div>
-      <div class="map-chip-row">${chapterTabs}</div>
-      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:8px;">
+      <div class="rbx-ribbon green"><span>📖 스토리 모드 (${STORY_STAGES.length}개 스테이지 · ${playerData.storyCleared.length}/${STORY_STAGES.length} 클리어)</span><span>10W부터 점진적 상승</span></div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:8px; max-height:460px; overflow-y:auto; padding-right:4px;">
         ${storyCards}
       </div>
     </div>
