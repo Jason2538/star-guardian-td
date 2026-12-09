@@ -388,17 +388,17 @@ input, textarea, select { user-select: text; font-family: inherit; }
   border: 3px solid #090e1a; box-shadow: 0 3px 8px rgba(0,0,0,0.6); pointer-events: none;
 }
 @media (pointer: coarse), (max-width: 820px) {
-  #mobileDpad { display: block; bottom: 162px; left: 12px; width: 104px; height: 104px; }
-  .battle-hud-bottom { bottom: 4px; gap: 4px; }
-  .battle-gold-pill { font-size: 12px; padding: 3px 10px; gap: 6px; }
-  .battle-bottom-row { gap: 5px; }
+  #mobileDpad { display: block; bottom: 196px; left: 12px; width: 92px; height: 92px; }
+  .battle-hud-bottom { bottom: 4px; gap: 3px; transform-origin: bottom center; }
+  .battle-gold-pill { font-size: 11.5px; padding: 3px 10px; gap: 6px; z-index: 26; }
+  .battle-bottom-row { gap: 4px; }
   .hotbar-deck { padding: 4px; gap: 4px; }
-  .hotbar-slot { width: 58px; height: 70px; padding: 3px 2px; }
-  .hotbar-slot img { width: 32px; height: 32px; }
-  .hotbar-name { font-size: 8.5px; max-width: 54px; }
+  .hotbar-slot { width: 54px; height: 66px; padding: 3px 2px; }
+  .hotbar-slot img { width: 30px; height: 30px; }
+  .hotbar-name { font-size: 8.5px; max-width: 50px; }
   .hotbar-cost { font-size: 9.5px; }
   .commander-bar { padding: 4px; gap: 4px; }
-  .skill-btn { width: 44px; height: 44px; font-size: 14px; }
+  .skill-btn { width: 42px; height: 42px; font-size: 14px; }
   .cam-btn { width: 34px; height: 34px; font-size: 14px; }
 }
 @media (max-height: 560px) {
@@ -593,21 +593,27 @@ input, textarea, select { user-select: text; font-family: inherit; }
   position: absolute; top: 80px; left: 50%; transform: translateX(-50%); z-index: 17;
   display: none; padding: 5px 16px; border-radius: 999px; border: 2.5px solid #090e1a;
   background: linear-gradient(90deg, #f97316, #ef4444, #eab308); color: #fff;
-  font-weight: 900; font-size: 14px; text-shadow: 0 1.5px 0 #090e1a;
+  font-weight: 900; font-size: 14px; text-shadow: 0 1.5px 0 #090e1a; pointer-events: none;
   box-shadow: 0 4px 0 #090e1a, 0 0 22px rgba(249, 115, 22, 0.8);
 }
 #feverBanner.show { display: block; animation: pulseFever 0.6s infinite alternate; }
 @keyframes pulseFever { from { transform: translateX(-50%) scale(0.98); } to { transform: translateX(-50%) scale(1.06); } }
 
-/* 보스 경고 배너 */
+/* 보스 경고 배너 (스마트폰에서 화면 가리지 않게 컴팩트 반응형 적용) */
 #bossAlertBanner {
-  position: absolute; top: 120px; left: 50%; transform: translateX(-50%); z-index: 19;
-  display: none; padding: 10px 26px; border-radius: 12px; border: 3px solid #fde047;
+  position: absolute; top: 112px; left: 50%; transform: translateX(-50%); z-index: 19;
+  display: none; padding: 9px 22px; border-radius: 12px; border: 3px solid #fde047;
   background: linear-gradient(90deg, #7f1d1d, #dc2626, #7f1d1d); color: #fff;
-  font-weight: 900; font-size: 18px; text-shadow: 0 2px 0 #090e1a;
-  box-shadow: 0 6px 0 #090e1a, 0 0 32px rgba(239, 68, 68, 0.9);
+  font-weight: 900; font-size: 16px; text-shadow: 0 2px 0 #090e1a; pointer-events: none;
+  max-width: calc(100vw - 24px); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 5px 0 #090e1a, 0 0 28px rgba(239, 68, 68, 0.9);
 }
 #bossAlertBanner.show { display: block; animation: bannerDrop 0.3s ease; }
+
+@media (pointer: coarse), (max-width: 820px) {
+  #bossAlertBanner { top: 78px; padding: 5px 12px; font-size: 12px; border-width: 2px; border-radius: 9px; }
+  #feverBanner { top: 56px; padding: 3px 10px; font-size: 11px; }
+}
 
 .input-rbx {
   background: #0f172a; color: #fff; border: 2px solid #334155; border-radius: 9px;
@@ -1360,7 +1366,7 @@ function createDefaultSave() {
       muted: false, sfxVolume: 0.85, autoWave: true, speed: 1,
       map: 'meadow', difficulty: 'easy', gridW: 10, gridH: 10,
       lowPerf: false, showParticles: true, showDamage: true, screenShake: true,
-      dpadSize: 'md', showDpadPc: false,
+      dpadSize: 'sm', dpadPos: 'left', dpadBottom: 196, hudScale: 100, showDpadPc: false,
     },
   };
 }
@@ -3314,7 +3320,8 @@ function spawnEnemy(typeId, isPlayerSend = false, custom = null) {
   const base = ENEMY_TYPES[typeId] || ENEMY_TYPES.slime;
   const wave = Math.max(1, b.wave);
 
-  let hpScale = 1 + (wave - 1) * b.diff.waveGrowth;
+  // 웨이브가 진행될수록 몬스터 체력이 확실하게 상승하는 복리 성장 곡선
+  let hpScale = (1 + (wave - 1) * b.diff.waveGrowth) * Math.pow(1.14, wave - 1);
   // 무한 모드 11W+ 지수 상승
   if (wave > 10) {
     hpScale += Math.pow(wave - 10, 1.48) * 0.48;
@@ -6375,12 +6382,39 @@ function redeemPromoCode() {
 function applySettingsUi() {
   const s = playerData.settings;
   const dpad = document.getElementById('mobileDpad');
+  const knob = document.getElementById('mobileDpadKnob');
   if (dpad) {
-    const px = s.dpadSize === 'sm' ? 86 : (s.dpadSize === 'lg' ? 124 : 104);
+    const px = s.dpadSize === 'xs' ? 72 : (s.dpadSize === 'sm' ? 86 : (s.dpadSize === 'lg' ? 118 : 100));
     dpad.style.width = px + 'px';
     dpad.style.height = px + 'px';
-    if (s.showDpadPc) dpad.style.display = 'block';
-    else dpad.style.display = '';
+    if (knob) {
+      const kp = Math.round(px * 0.42);
+      knob.style.width = kp + 'px';
+      knob.style.height = kp + 'px';
+      knob.style.margin = `${-kp / 2}px 0 0 ${-kp / 2}px`;
+    }
+    const bot = Math.max(110, Math.min(320, Number(s.dpadBottom) || 196));
+    dpad.style.bottom = bot + 'px';
+    if (s.dpadPos === 'right') {
+      dpad.style.left = 'auto';
+      dpad.style.right = '56px';
+    } else {
+      dpad.style.right = 'auto';
+      dpad.style.left = '12px';
+    }
+    if (s.dpadPos === 'hide') {
+      dpad.style.display = 'none';
+    } else if (s.showDpadPc) {
+      dpad.style.display = 'block';
+    } else {
+      dpad.style.display = '';
+    }
+  }
+  const hudBot = document.querySelector('.battle-hud-bottom');
+  if (hudBot) {
+    const sc = Math.max(70, Math.min(100, Number(s.hudScale) || 100)) / 100;
+    hudBot.style.transform = sc < 0.99 ? `scale(${sc})` : '';
+    hudBot.style.transformOrigin = 'bottom center';
   }
 }
 
@@ -6434,14 +6468,31 @@ function openSettingsModal() {
     </div>
 
     <!-- 조작 & 조이스틱 -->
-    <div style="font-size:12.5px; font-weight:900; color:#7dd3fc; margin:10px 0 6px;">🕹️ 모바일 조이스틱 & 전투</div>
+    <div style="font-size:12.5px; font-weight:900; color:#7dd3fc; margin:10px 0 6px;">🕹️ 모바일 조이스틱 & HUD 자유 배치</div>
     <div class="insp-stat-row">
       <span>조이스틱 크기</span>
       <div style="display:flex; gap:4px;">
+        <button class="rbx-btn sm ${s.dpadSize === 'xs' ? 'gold' : 'dark'}" onclick="updateSettingToggle('dpadSize','xs')">초소형</button>
         <button class="rbx-btn sm ${s.dpadSize === 'sm' ? 'gold' : 'dark'}" onclick="updateSettingToggle('dpadSize','sm')">작게</button>
         <button class="rbx-btn sm ${(!s.dpadSize || s.dpadSize === 'md') ? 'gold' : 'dark'}" onclick="updateSettingToggle('dpadSize','md')">보통</button>
         <button class="rbx-btn sm ${s.dpadSize === 'lg' ? 'gold' : 'dark'}" onclick="updateSettingToggle('dpadSize','lg')">크게</button>
       </div>
+    </div>
+    <div class="insp-stat-row">
+      <span>조이스틱 위치</span>
+      <div style="display:flex; gap:4px;">
+        <button class="rbx-btn sm ${(!s.dpadPos || s.dpadPos === 'left') ? 'gold' : 'dark'}" onclick="updateSettingToggle('dpadPos','left')">좌측</button>
+        <button class="rbx-btn sm ${s.dpadPos === 'right' ? 'gold' : 'dark'}" onclick="updateSettingToggle('dpadPos','right')">우측</button>
+        <button class="rbx-btn sm ${s.dpadPos === 'hide' ? 'red' : 'dark'}" onclick="updateSettingToggle('dpadPos','hide')">숨김</button>
+      </div>
+    </div>
+    <div class="insp-stat-row">
+      <span>조이스틱 세로 높이 (${Number(s.dpadBottom) || 196}px)</span>
+      <input type="range" min="110" max="320" value="${Number(s.dpadBottom) || 196}" style="width:130px;" oninput="playerData.settings.dpadBottom=Number(this.value); applySettingsUi(); saveGame();" onchange="openSettingsModal()" />
+    </div>
+    <div class="insp-stat-row">
+      <span>하단 HUD 크기 (${Number(s.hudScale) || 100}%)</span>
+      <input type="range" min="70" max="100" value="${Number(s.hudScale) || 100}" style="width:130px;" oninput="playerData.settings.hudScale=Number(this.value); applySettingsUi(); saveGame();" onchange="openSettingsModal()" />
     </div>
     <div class="insp-stat-row">
       <span>PC에서도 가상 조이스틱 표시</span>
