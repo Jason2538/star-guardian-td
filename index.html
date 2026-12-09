@@ -636,8 +636,9 @@ input, textarea, select { user-select: text; font-family: inherit; }
         <div class="pill-stat luck" id="topLuckPill" style="display:none;">🍀 행운 x2</div>
         <button class="rbx-btn sm gold" id="dailyBtn" onclick="openDailyLoginModal()">📅 출석</button>
         <button class="rbx-btn sm green" onclick="openLuckyWheelModal()">🎡 룰렛</button>
-        <button class="rbx-btn sm dark" onclick="openBackupModal()">💾 백업</button>
+        <button class="rbx-btn sm dark" onclick="openSettingsModal()">⚙️ 설정</button>
         <button class="rbx-btn sm purple" onclick="openAdminModal()">👑 관리자</button>
+        <button class="rbx-btn sm red" onclick="logoutAccount()">🚪 로그아웃</button>
         <button class="rbx-btn sm cyan" onclick="toggleVoicePanel()">🌐 음성 번역</button>
         <button class="rbx-btn sm dark" id="lobbyMuteBtn" onclick="toggleMute()">🔊</button>
       </div>
@@ -694,6 +695,7 @@ input, textarea, select { user-select: text; font-family: inherit; }
         <button class="rbx-btn sm dark" id="btnAutoWave" onclick="toggleAutoWave()">🔁 자동 켜짐</button>
         <button class="rbx-btn sm gold" id="btnGameSpeed" onclick="toggleGameSpeed()">⏩ 1배속</button>
         <button class="rbx-btn sm cyan" onclick="toggleVoicePanel()">🌐</button>
+        <button class="rbx-btn sm dark" onclick="openSettingsModal()">⚙️</button>
         <button class="rbx-btn sm dark" id="battleMuteBtn" onclick="toggleMute()">🔊</button>
       </div>
     </div>
@@ -966,7 +968,102 @@ const HERO_ROSTER = [
   { id: 'm_omega',         name: '??? 절대성신 Ω',  rarity: 'mystery3', cost: 1950, atk: 1980, range: 7.0, aspd: 3.25, type: 'laser',  color: '#fef08a', chain: 14, aoe: 3.40, slow: 0.84, slowDur: 5.5, burnDps: 880, burnDur: 6.0, desc: '14연쇄+초광역+84%감속+초화상·현실을 가르는 절대성신' },
 ];
 
+/** 추가 별 영웅 52종 (총 100종 도감 완성! 각기 고유 이름·스탯·유형·고유 컬러 스타일 적용) */
+const EXTRA_HEROES_52 = [
+  // 일반 +4 (총 8)
+  ['c_scout', '별빛 척후병', 'common', 68, 16, 3.2, 1.32, 'single', '#86efac', 'c_archer', 45, '빠른 정찰 사격으로 선두를 견제'],
+  ['c_shield', '별빛 방패병', 'common', 80, 21, 2.4, 1.00, 'slow', '#93c5fd', 'c_knight', 180, '방패 강타로 적을 둔화'],
+  ['c_spark', '불꽃 스파크별', 'common', 82, 17, 2.8, 1.25, 'burn', '#fb923c', 'c_flame', 35, '작은 불티를 연속 투척'],
+  ['c_pebble', '조약돌 별투수', 'common', 76, 19, 3.0, 1.12, 'single', '#cbd5e1', 'c_frost', 95, '단단한 별돌을 던지는 견습생'],
+
+  // 희귀 +8 (총 14)
+  ['r_ranger', '에메랄드 별궁수', 'rare', 130, 31, 3.9, 1.55, 'single', '#10b981', 'r_windarcher', 40, '숲의 정령 화살로 고속 연사'],
+  ['r_glacier', '빙결 수정별', 'rare', 142, 29, 3.3, 1.10, 'aoe', '#38bdf8', 'r_blizzard', 30, '얼음 파편을 흩뿌려 광역 감속'],
+  ['r_volt', '고압 전류별', 'rare', 148, 33, 3.6, 1.35, 'chain', '#fde047', 'r_thunder', 30, '3연쇄 고압 전격 발사'],
+  ['r_ruby', '루비 별검사', 'rare', 152, 44, 2.9, 1.25, 'aoe', '#f43f5e', 'r_prism', 140, '루비 검기로 전방 광역 베기'],
+  ['r_toxic', '맹독 연금별', 'rare', 138, 28, 3.5, 1.30, 'burn', '#84cc16', 'r_venom', 55, '지속 맹독 가스를 살포'],
+  ['r_lance', '창기사 별빛', 'rare', 136, 39, 3.1, 1.22, 'single', '#60a5fa', 'r_skyknight', 80, '긴 창으로 정교한 찌르기'],
+  ['r_ember', '홍련 불꽃별', 'rare', 146, 36, 3.2, 1.18, 'burn', '#f97316', 'c_flame', -25, '강렬한 불꽃 회오리 방출'],
+  ['r_mist', '안개 별술사', 'rare', 140, 27, 3.5, 1.28, 'slow', '#a5f3fc', 'c_frost', 140, '짙은 서리 안개로 적 이동 저지'],
+
+  // 영웅 +12 (총 22)
+  ['e_comet', '혜성 마도사별', 'epic', 235, 76, 3.9, 1.05, 'aoe', '#38bdf8', 'e_meteor', 190, '푸른 혜성을 낙하시켜 광역 폭격'],
+  ['e_storm', '폭풍 뇌전별', 'epic', 240, 68, 3.5, 1.35, 'chain', '#facc15', 'e_paladin', 120, '5연쇄 폭풍 번개 망치'],
+  ['e_inferna', '불사조 궁수별', 'epic', 238, 65, 4.2, 1.50, 'aoe', '#fb7185', 'e_firestorm', 35, '불사조 화살비로 광역 화상'],
+  ['e_sandtime', '모래시계 현자별', 'epic', 248, 58, 3.9, 1.22, 'aoe', '#fde047', 'e_chrono', -60, '시간 모래폭풍으로 55% 감속'],
+  ['e_dawn', '여명의 별기사', 'epic', 252, 86, 3.5, 1.28, 'aoe', '#fb923c', 'e_solar', 40, '여명의 검으로 넓은 범위 참격'],
+  ['e_cosmos', '성계 중력별', 'epic', 246, 69, 4.0, 1.18, 'aoe', '#c084fc', 'e_gravity', 65, '성계 중력파로 다수의 적 제압'],
+  ['e_sapphire', '사파이어 별기사', 'epic', 242, 74, 3.4, 1.40, 'chain', '#3b82f6', 'e_crystal', 45, '푸른 수정 연쇄 충격파'],
+  ['e_bloodmoon', '블러드문 사신별', 'epic', 260, 102, 3.6, 1.35, 'single', '#ef4444', 'e_eclipse', 25, '붉은 달빛 낫으로 보스 극딜'],
+  ['e_ronin', '은월 낭인별', 'epic', 250, 92, 3.3, 1.65, 'single', '#94a3b8', 'e_samurai', 165, '은빛 검섬으로 초고속 연격'],
+  ['e_elixir', '비약 연금별', 'epic', 245, 70, 3.9, 1.32, 'aoe', '#2dd4bf', 'e_alchemist', 70, '신비한 비약 폭발로 감속+화상'],
+  ['e_sniper', '성간 저격별', 'epic', 258, 112, 5.0, 0.95, 'single', '#a78bfa', 'r_windarcher', 190, '초장거리 정밀 저격 빔'],
+  ['e_gladiator', '투기장 별전사', 'epic', 254, 94, 3.1, 1.48, 'aoe', '#f59e0b', 'r_skyknight', 150, '회전 도끼로 주변 적 일소'],
+
+  // 전설 +11 (총 20)
+  ['l_hypernova', '하이퍼노바 황제별', 'legend', 455, 195, 4.5, 1.52, 'aoe', '#fb923c', 'l_supernova', 45, '초거성 폭발로 전장 광역 초토화'],
+  ['l_zeus', '천공 제우스별', 'legend', 445, 168, 4.7, 1.72, 'chain', '#67e8f9', 'l_thundergod', 55, '7연쇄 신의 벼락 투하'],
+  ['l_seraph', '천익 발키리별', 'legend', 430, 172, 4.4, 1.82, 'aoe', '#f9a8d4', 'l_valkyrie', 85, '신성한 빛의 창으로 광역 감속'],
+  ['l_astral', '아스트랄 마녀별', 'legend', 440, 178, 4.5, 1.48, 'aoe', '#e879f9', 'l_nebula', 70, '별자리 마법진으로 화상+감속'],
+  ['l_bahamut', '성룡 바하무트별', 'legend', 470, 208, 4.8, 1.45, 'chain', '#818cf8', 'l_galaxy', 80, '7연쇄 드래곤 성광 브레스'],
+  ['l_archon', '광휘 아르콘별', 'legend', 465, 212, 4.8, 1.60, 'laser', '#fde047', 'l_seraphim', 65, '천상 광휘 궤도 레이저'],
+  ['l_pyroking', '홍염 불사조별', 'legend', 458, 202, 4.6, 1.66, 'aoe', '#ef4444', 'l_phoenix', 35, '꺼지지 않는 홍염 폭풍'],
+  ['l_leviathan', '심연 리바이어던별', 'legend', 452, 188, 4.7, 1.56, 'aoe', '#22d3ee', 'l_poseidon', 55, '심연 파도로 62% 광역 둔화'],
+  ['l_colossus', '백금 콜로서스별', 'legend', 475, 228, 4.2, 1.44, 'aoe', '#e2e8f0', 'l_titan', 165, '백금 대지 강타 광역 충격'],
+  ['l_shogun', '성황 쇼군별', 'legend', 462, 198, 4.4, 1.88, 'chain', '#f43f5e', 's_swordmaster', 50, '6연쇄 번개 발도술'],
+  ['l_chronos', '황금 크로노스별', 'legend', 450, 174, 4.6, 1.55, 'aoe', '#fbbf24', 's_clockwork', 60, '시간 왜곡 광역 60% 감속'],
+
+  // 시크릿 +12 (총 26)
+  ['s_abyss', '심연의 공허별', 'secret', 745, 345, 5.1, 1.88, 'aoe', '#7c3aed', 's_void', 60, '심연 블랙홀 광역+감속+화상'],
+  ['s_aurora', '오로라 다이아별', 'secret', 735, 318, 5.3, 2.08, 'chain', '#a5f3fc', 's_diamond', 85, '10연쇄 오로라 광선'],
+  ['s_gundam', '오메가 메카별', 'secret', 755, 338, 5.4, 2.18, 'chain', '#38bdf8', 's_mecha', 110, '8연쇄 궤도 플라즈마 포격'],
+  ['s_lucifer', '지옥군주 마왕별', 'secret', 765, 378, 5.0, 1.78, 'aoe', '#dc2626', 's_inferno', 45, '초고열 지옥 화염 폭발'],
+  ['s_paradox', '패러독스 태엽별', 'secret', 730, 305, 5.2, 1.92, 'aoe', '#facc15', 's_clockwork', 140, '76% 시공간 정지급 광역 감속'],
+  ['s_michael', '성검 대천사별', 'secret', 760, 348, 5.5, 2.04, 'chain', '#fde047', 's_archangel', 40, '11연쇄 성검 심판의 빛'],
+  ['s_cthulhu', '심해 군주 크라켄별', 'secret', 740, 332, 5.1, 1.88, 'aoe', '#0d9488', 's_kraken', 75, '심해 촉수 74% 강력 감속'],
+  ['s_kensei', '천하 검성별', 'secret', 770, 372, 5.0, 2.42, 'chain', '#fb7185', 's_swordmaster', 120, '초고속 9연쇄 은하 참격'],
+  ['s_zodiac', '황도 12궁 군주별', 'secret', 780, 382, 5.6, 1.98, 'laser', '#6366f1', 's_constellation', 70, '12궁 궤도 레이저+감속+화상'],
+  ['s_quasar', '퀘이사 파괴별', 'secret', 785, 392, 5.5, 2.02, 'laser', '#d946ef', 's_blackhole', 95, '초신성 퀘이사 빔 포격'],
+  ['s_mechadrake', '하이퍼 사이버룡별', 'secret', 775, 368, 5.6, 2.24, 'chain', '#06b6d4', 's_cyberdragon', 85, '12연쇄 하이퍼 레이저 드래곤'],
+  ['s_empress', '성운 여제별', 'secret', 790, 388, 5.7, 2.15, 'laser', '#f472b6', 's_starlight', 90, '성운 광휘 9연쇄+광역 레이저'],
+
+  // 초극희귀 ? (+3, 총 5) / ?? (+1, 총 3) / ??? (+1, 총 2)
+  ['m_arbiter', '? 우주의 집행관', 'mystery1', 980, 520, 5.9, 2.58, 'laser', '#f43f5e', 'm_judge', 75, '우주의 법전으로 광역+감속+초화상 집행'],
+  ['m_oracle', '? 성좌의 예언자', 'mystery1', 970, 505, 6.0, 2.62, 'chain', '#38bdf8', 'm_eternity', 95, '11연쇄 예언의 빛+78% 시간 감속'],
+  ['m_seraph_god', '? 천계의 성신', 'mystery1', 990, 540, 5.9, 2.55, 'laser', '#fde047', 's_archangel', 165, '천계 궤도 심판 광역+감속+화상'],
+  ['m_genesis', '?? 창세의 대성신', 'mystery2', 1480, 1140, 6.6, 3.00, 'laser', '#22d3ee', 'm_infinity', 85, '13연쇄+초광역+82%감속+창세 궤도 포격'],
+  ['m_alpha_omega', '??? 태초의 알파·오메가', 'mystery3', 2100, 2180, 7.2, 3.35, 'laser', '#fef08a', 'm_omega', 145, '15연쇄+초광역+86%감속+초화상·우주의 시작과 끝'],
+];
+
+for (const [id, name, rarity, cost, atk, range, aspd, type, color, sprite, hue, desc] of EXTRA_HEROES_52) {
+  const isHigh = rarity === 'secret' || rarity.startsWith('mystery');
+  const isLeg = rarity === 'legend' || isHigh;
+  HERO_ROSTER.push({
+    id, name, rarity, cost, atk, range, aspd, type, color, sprite, hue, desc,
+    aoe: (type === 'aoe' || type === 'laser' || isHigh) ? (isHigh ? 2.55 : isLeg ? 1.95 : 1.45) : undefined,
+    chain: (type === 'chain' || rarity.startsWith('mystery')) ? (rarity === 'mystery3' ? 15 : rarity === 'mystery2' ? 13 : rarity === 'mystery1' ? 11 : isHigh ? 10 : isLeg ? 6 : 4) : undefined,
+    slow: (type === 'slow' || isHigh) ? (rarity === 'mystery3' ? 0.86 : rarity === 'mystery2' ? 0.82 : isHigh ? 0.68 : 0.42) : undefined,
+    slowDur: (type === 'slow' || isHigh) ? 4.2 : undefined,
+    burnDps: (type === 'burn' || isHigh) ? Math.round(atk * 0.42) : undefined,
+    burnDur: (type === 'burn' || isHigh) ? 4.5 : undefined,
+  });
+}
+
 const HERO_MAP = Object.fromEntries(HERO_ROSTER.map((h) => [h.id, h]));
+
+/** 100종 별 영웅 스프라이트 URI & 고유 컬러 필터 헬퍼 */
+function getHeroImgSrc(heroId) {
+  const h = HERO_MAP[heroId];
+  return ASSETS[(h && h.sprite) || heroId] || ASSETS.c_knight;
+}
+function getHeroImgObj(heroId) {
+  const h = HERO_MAP[heroId];
+  return ASSET_IMAGES[(h && h.sprite) || heroId] || ASSET_IMAGES.c_knight;
+}
+function getHeroHueStyle(heroId) {
+  const h = HERO_MAP[heroId];
+  return (h && h.hue) ? `filter:hue-rotate(${h.hue}deg) saturate(1.12);` : '';
+}
 
 /** 몬스터 4종 정의 */
 const ENEMY_TYPES = {
@@ -1138,44 +1235,72 @@ const GEM_UPGRADES = [
   { id: 'rewardAmp',  name: '💎 전장 보석·골드 증폭', icon: '💎', perLv: 0.10, maxLv: 10, baseCost: 220, stepCost: 180, desc: '전투 골드·보석 보상 +10% / Lv' },
 ];
 
-/** 📖 스토리 모드 14개 스테이지 (7개 맵 × 2챕터: 1-1 ~ 7-2) */
-const STORY_STAGES = [
-  { id: '1-1', chapter: 1, title: '초원의 첫 별빛',      map: 'meadow', waves: 3,  power: 0.90, firstGems: 180,  clearGems: 90,  matRolls: 2 },
-  { id: '1-2', chapter: 1, title: '초원 수호전',         map: 'meadow', waves: 5,  power: 1.12, firstGems: 220,  clearGems: 110, matRolls: 2 },
-  { id: '2-1', chapter: 2, title: '모래폭풍 협곡',       map: 'desert', waves: 6,  power: 1.38, firstGems: 280,  clearGems: 135, matRolls: 3 },
-  { id: '2-2', chapter: 2, title: '협곡의 고블린 군단',  map: 'desert', waves: 7,  power: 1.65, firstGems: 340,  clearGems: 160, matRolls: 3 },
-  { id: '3-1', chapter: 3, title: '용암 회랑 돌파',      map: 'lava',   waves: 8,  power: 1.98, firstGems: 400,  clearGems: 190, matRolls: 4 },
-  { id: '3-2', chapter: 3, title: '화염 성채 결전',      map: 'lava',   waves: 9,  power: 2.35, firstGems: 470,  clearGems: 220, matRolls: 4 },
-  { id: '4-1', chapter: 4, title: '얼어붙은 빙하 길',    map: 'frost',  waves: 9,  power: 2.75, firstGems: 540,  clearGems: 250, matRolls: 5 },
-  { id: '4-2', chapter: 4, title: '설원의 돌 골렘 왕',   map: 'frost',  waves: 10, power: 3.15, firstGems: 620,  clearGems: 285, matRolls: 5 },
-  { id: '5-1', chapter: 5, title: '벚꽃 연못 방어선',    map: 'sakura', waves: 10, power: 3.55, firstGems: 700,  clearGems: 320, matRolls: 6 },
-  { id: '5-2', chapter: 5, title: '분홍빛 밤의 침공',    map: 'sakura', waves: 11, power: 3.98, firstGems: 790,  clearGems: 355, matRolls: 6 },
-  { id: '6-1', chapter: 6, title: '성간 궤도 방위',      map: 'cyber',  waves: 11, power: 4.40, firstGems: 880,  clearGems: 395, matRolls: 7 },
-  { id: '6-2', chapter: 6, title: '별빛 기지 총력전',    map: 'cyber',  waves: 12, power: 4.82, firstGems: 980,  clearGems: 435, matRolls: 7 },
-  { id: '7-1',  chapter: 7,  title: '고대 신전의 시험',    map: 'ruins',     waves: 13, power: 5.18, firstGems: 1080, clearGems: 475, matRolls: 8 },
-  { id: '7-2',  chapter: 7,  title: '황금 신전 최종 결전', map: 'ruins',     waves: 14, power: 5.50, firstGems: 1200, clearGems: 520, matRolls: 10 },
-  { id: '8-1',  chapter: 8,  title: '심해 산호초의 물결',  map: 'ocean',     waves: 14, power: 6.10, firstGems: 1320, clearGems: 560, matRolls: 10 },
-  { id: '8-2',  chapter: 8,  title: '크라켄의 심연 해협',  map: 'ocean',     waves: 15, power: 6.80, firstGems: 1450, clearGems: 610, matRolls: 11 },
-  { id: '9-1',  chapter: 9,  title: '달콤한 캔디 교차로',  map: 'candy',     waves: 15, power: 7.60, firstGems: 1580, clearGems: 660, matRolls: 11 },
-  { id: '9-2',  chapter: 9,  title: '설탕 성채 대소동',    map: 'candy',     waves: 16, power: 8.50, firstGems: 1720, clearGems: 720, matRolls: 12 },
-  { id: '10-1', chapter: 10, title: '그림자 미궁 진입',    map: 'shadow',    waves: 16, power: 9.60, firstGems: 1880, clearGems: 780, matRolls: 12 },
-  { id: '10-2', chapter: 10, title: '암흑 요새 총공격',    map: 'shadow',    waves: 17, power: 11.0, firstGems: 2050, clearGems: 850, matRolls: 13 },
-  { id: '11-1', chapter: 11, title: '프리즘 수정 동굴',    map: 'crystal',   waves: 17, power: 12.6, firstGems: 2250, clearGems: 920, matRolls: 14 },
-  { id: '11-2', chapter: 11, title: '다이아몬드 수호전',   map: 'crystal',   waves: 18, power: 14.5, firstGems: 2480, clearGems: 1000, matRolls: 15 },
-  { id: '12-1', chapter: 12, title: '천계 성좌의 관문',    map: 'celestial', waves: 19, power: 17.0, firstGems: 2750, clearGems: 1120, matRolls: 16 },
-  { id: '12-2', chapter: 12, title: '절대성신 최종 강림',  map: 'celestial', waves: 20, power: 20.5, firstGems: 3200, clearGems: 1350, matRolls: 18 },
+/** 📖 스토리 모드 100개 스테이지 (20개 챕터 × 5스테이지 = 1-1 ~ 20-5, 12종 3D 맵 순환!) */
+const STORY_CHAPTER_META = [
+  { ch: 1,  map: 'meadow',    title: '초원 블록 로드' },
+  { ch: 2,  map: 'desert',    title: '사막 협곡' },
+  { ch: 3,  map: 'lava',      title: '용암 성채' },
+  { ch: 4,  map: 'frost',     title: '빙하 설원' },
+  { ch: 5,  map: 'sakura',    title: '벚꽃 정원' },
+  { ch: 6,  map: 'cyber',     title: '별빛 우주 기지' },
+  { ch: 7,  map: 'ruins',     title: '황금 고대 신전' },
+  { ch: 8,  map: 'ocean',     title: '심해 산호초' },
+  { ch: 9,  map: 'candy',     title: '캔디 블록 왕국' },
+  { ch: 10, map: 'shadow',    title: '그림자 요새' },
+  { ch: 11, map: 'crystal',   title: '수정 동굴' },
+  { ch: 12, map: 'celestial', title: '천계 성좌 신전' },
+  { ch: 13, map: 'meadow',    title: '각성 초원 결전' },
+  { ch: 14, map: 'lava',      title: '심연 용암 화산' },
+  { ch: 15, map: 'frost',     title: '절대영도 빙벽' },
+  { ch: 16, map: 'cyber',     title: '은하 성간 요새' },
+  { ch: 17, map: 'ocean',     title: '크라켄 대심해' },
+  { ch: 18, map: 'shadow',    title: '공허 암흑 성채' },
+  { ch: 19, map: 'crystal',   title: '프리즘 무한동굴' },
+  { ch: 20, map: 'celestial', title: '절대성신 최종성전' },
 ];
+const STAGE_SUB_NAMES = ['전초전', '돌파전', '방어선', '총력전', '보스 결전'];
 
-/** 🎯 성장 미션 8종 */
+const STORY_STAGES = [];
+for (const cm of STORY_CHAPTER_META) {
+  for (let sub = 1; sub <= 5; sub++) {
+    const idx = (cm.ch - 1) * 5 + sub; // 1..100
+    const waves = Math.min(24, 3 + Math.floor(idx * 0.21) + (sub === 5 ? 2 : 0));
+    const power = +(0.88 + Math.pow(idx - 1, 1.38) * 0.14).toFixed(2);
+    const firstGems = 160 + idx * 35 + (sub === 5 ? 180 : 0);
+    const clearGems = 80 + idx * 16 + (sub === 5 ? 80 : 0);
+    const matRolls = Math.min(20, 2 + Math.floor(idx / 6));
+    STORY_STAGES.push({
+      id: `${cm.ch}-${sub}`,
+      chapter: cm.ch,
+      title: `${cm.title} ${STAGE_SUB_NAMES[sub - 1]}`,
+      map: cm.map,
+      waves,
+      power,
+      firstGems,
+      clearGems,
+      matRolls,
+    });
+  }
+}
+
+/** 🎯 주간 미션 풀 16종 (매주 1회 자동 초기화 · 8개 활성화 · 50💎로 다른 미션 교체 가능!) */
 const MISSIONS_DATA = [
-  { id: 'kill_30',  title: '몬스터 30마리 처치',      stat: 'kills',       target: 30,  gems: 160, shards: 4,  cores: 1, crystals: 0 },
-  { id: 'kill_150', title: '몬스터 150마리 처치',     stat: 'kills',       target: 150, gems: 320, shards: 8,  cores: 3, crystals: 1 },
-  { id: 'pull_5',   title: '별 영웅 5회 뽑기',        stat: 'pulls',       target: 5,   gems: 180, shards: 5,  cores: 1, crystals: 0 },
-  { id: 'pull_20',  title: '별 영웅 20회 뽑기',       stat: 'pulls',       target: 20,  gems: 420, shards: 10, cores: 4, crystals: 1 },
-  { id: 'stage_1',  title: '스토리 스테이지 1회 클리어', stat: 'stageClears', target: 1, gems: 220, shards: 5,  cores: 2, crystals: 0 },
-  { id: 'stage_5',  title: '스토리 스테이지 5회 클리어', stat: 'stageClears', target: 5, gems: 520, shards: 12, cores: 5, crystals: 2 },
-  { id: 'chest_3',  title: '전장 보물상자 3개 획득',  stat: 'chests',      target: 3,   gems: 240, shards: 6,  cores: 2, crystals: 1 },
-  { id: 'rival_1',  title: '라이벌전 또는 PvP 1회 승리', stat: 'rivalWins', target: 1,  gems: 360, shards: 8,  cores: 3, crystals: 1 },
+  { id: 'kill_40',     title: '몬스터 40마리 처치',           stat: 'kills',       target: 40,   gems: 180, shards: 4,  cores: 1, crystals: 0 },
+  { id: 'kill_180',    title: '몬스터 180마리 처치',          stat: 'kills',       target: 180,  gems: 360, shards: 8,  cores: 3, crystals: 1 },
+  { id: 'kill_500',    title: '몬스터 500마리 처치',          stat: 'kills',       target: 500,  gems: 620, shards: 12, cores: 5, crystals: 2 },
+  { id: 'boss_5',      title: '보스 몬스터 5마리 처치',       stat: 'bossKills',   target: 5,    gems: 320, shards: 6,  cores: 3, crystals: 1 },
+  { id: 'boss_15',     title: '보스 몬스터 15마리 처치',      stat: 'bossKills',   target: 15,   gems: 650, shards: 14, cores: 6, crystals: 2 },
+  { id: 'pull_5',      title: '별 영웅 5회 뽑기',             stat: 'pulls',       target: 5,    gems: 180, shards: 5,  cores: 1, crystals: 0 },
+  { id: 'pull_20',     title: '별 영웅 20회 뽑기',            stat: 'pulls',       target: 20,   gems: 420, shards: 10, cores: 4, crystals: 1 },
+  { id: 'pull_50',     title: '별 영웅 50회 뽑기',            stat: 'pulls',       target: 50,   gems: 780, shards: 15, cores: 6, crystals: 3 },
+  { id: 'stage_1',     title: '스토리 스테이지 1회 클리어',   stat: 'stageClears', target: 1,    gems: 220, shards: 5,  cores: 2, crystals: 0 },
+  { id: 'stage_5',     title: '스토리 스테이지 5회 클리어',   stat: 'stageClears', target: 5,    gems: 540, shards: 12, cores: 5, crystals: 2 },
+  { id: 'stage_12',    title: '스토리 스테이지 12회 클리어',  stat: 'stageClears', target: 12,   gems: 920, shards: 18, cores: 8, crystals: 3 },
+  { id: 'chest_3',     title: '전장 보물상자 3개 획득',       stat: 'chests',      target: 3,    gems: 240, shards: 6,  cores: 2, crystals: 1 },
+  { id: 'chest_10',    title: '전장 보물상자 10개 획득',      stat: 'chests',      target: 10,   gems: 520, shards: 10, cores: 4, crystals: 2 },
+  { id: 'rival_1',     title: '라이벌전 또는 PvP 1회 승리',   stat: 'rivalWins',   target: 1,    gems: 360, shards: 8,  cores: 3, crystals: 1 },
+  { id: 'upg_15',      title: '전투 중 타워 15회 강화',       stat: 'upgrades',    target: 15,   gems: 280, shards: 6,  cores: 2, crystals: 1 },
+  { id: 'waves_25',    title: '누적 25웨이브 돌파',           stat: 'wavesCleared',target: 25,   gems: 450, shards: 10, cores: 4, crystals: 1 },
 ];
 
 /** AI 라이벌 풀 (실제 랭킹에서는 표시하지 않음) */
@@ -1226,10 +1351,16 @@ function createDefaultSave() {
     bestScore: 0,
     bestEndless: 0,
     ultraClears: 0,
-    stats: { kills: 0, pulls: 0, stageClears: 0, chests: 0, rivalWins: 0 },
+    stats: { kills: 0, bossKills: 0, pulls: 0, stageClears: 0, chests: 0, rivalWins: 0, upgrades: 0, wavesCleared: 0 },
     claimedMissions: [],
+    weeklyMissions: { weekKey: '', activeIds: [], progress: {}, claimedIds: [] },
     friends: [],
-    settings: { muted: false, autoWave: true, speed: 1, map: 'meadow', difficulty: 'easy', gridW: 10, gridH: 10 },
+    settings: {
+      muted: false, sfxVolume: 0.85, autoWave: true, speed: 1,
+      map: 'meadow', difficulty: 'easy', gridW: 10, gridH: 10,
+      lowPerf: false, showParticles: true, showDamage: true, screenShake: true,
+      dpadSize: 'md', showDpadPc: false,
+    },
   };
 }
 
@@ -1251,6 +1382,12 @@ function deepMergeSave(raw) {
     settings: { ...def.settings, ...(raw.settings || {}) },
     storyCleared: Array.isArray(raw.storyCleared) ? [...new Set(raw.storyCleared)] : [],
     claimedMissions: Array.isArray(raw.claimedMissions) ? [...new Set(raw.claimedMissions)] : [],
+    weeklyMissions: {
+      weekKey: (raw.weeklyMissions && raw.weeklyMissions.weekKey) || '',
+      activeIds: (raw.weeklyMissions && Array.isArray(raw.weeklyMissions.activeIds)) ? raw.weeklyMissions.activeIds : [],
+      progress: (raw.weeklyMissions && typeof raw.weeklyMissions.progress === 'object') ? { ...raw.weeklyMissions.progress } : {},
+      claimedIds: (raw.weeklyMissions && Array.isArray(raw.weeklyMissions.claimedIds)) ? [...new Set(raw.weeklyMissions.claimedIds)] : [],
+    },
     // 실제 존재하지 않는 가짜 AI 라이벌 자동 제거
     friends: Array.isArray(raw.friends) ? raw.friends.filter((f) => f && !String(f.id || '').startsWith('ai_') && !String(f.nickname || '').includes('(AI)')) : [],
     owned: {},
@@ -1385,8 +1522,11 @@ function playTone(freq, dur, type = 'triangle', vol = 0.12, endFreq = null, dela
   osc.type = type;
   osc.frequency.setValueAtTime(freq, now);
   if (endFreq !== null) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + dur);
+  const volScale = typeof playerData?.settings?.sfxVolume === 'number' ? playerData.settings.sfxVolume : 0.85;
+  const effVol = vol * volScale;
+  if (effVol <= 0.0005) return;
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.linearRampToValueAtTime(vol, now + 0.012);
+  gain.gain.linearRampToValueAtTime(effVol, now + 0.012);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
   osc.connect(gain);
   gain.connect(ctx.destination);
@@ -1604,9 +1744,121 @@ function buildLiveBattleSnapshot() {
   };
 }
 
+/** ISO 주차 키 (매주 월요일 자동 주간 미션 초기화!) */
+function getCurrentWeekKey() {
+  const d = new Date();
+  const target = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const dayNr = (target.getUTCDay() + 6) % 7;
+  target.setUTCDate(target.getUTCDate() - dayNr + 3);
+  const firstThu = new Date(Date.UTC(target.getUTCFullYear(), 0, 4));
+  const weekNo = 1 + Math.round(((target - firstThu) / 86400000 - 3 + ((firstThu.getUTCDay() + 6) % 7)) / 7);
+  return `${target.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+function getNextMondayCountdown() {
+  const now = new Date();
+  const day = now.getDay(); // 0=Sun, 1=Mon
+  const daysUntilMon = day === 1 ? 7 : ((8 - day) % 7 || 7);
+  const nextMon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysUntilMon, 0, 0, 0);
+  const diffMs = Math.max(0, nextMon - now);
+  const d = Math.floor(diffMs / 86400000);
+  const h = Math.floor((diffMs % 86400000) / 3600000);
+  return `${d}일 ${h}시간 후 초기화`;
+}
+
+function ensureWeeklyMissions() {
+  const wk = getCurrentWeekKey();
+  const wm = playerData.weeklyMissions;
+  if (wm.weekKey !== wk || !Array.isArray(wm.activeIds) || wm.activeIds.length < 8) {
+    const shuffled = [...MISSIONS_DATA].sort(() => Math.random() - 0.5).slice(0, 8).map((m) => m.id);
+    playerData.weeklyMissions = { weekKey: wk, activeIds: shuffled, progress: {}, claimedIds: [] };
+    saveGame();
+  }
+}
+
+function addWeeklyProgress(stat, delta = 1) {
+  playerData.stats[stat] = (playerData.stats[stat] || 0) + delta;
+  ensureWeeklyMissions();
+  const wm = playerData.weeklyMissions;
+  wm.progress[stat] = (wm.progress[stat] || 0) + delta;
+}
+
+/** 클라우드 영구 백업 스냅샷 (코드가 앞으로 수정되어도 플레이어 기록 절대 유지!) */
+function buildCompactCloudSave() {
+  return {
+    v: 4,
+    gems: playerData.gems,
+    materials: playerData.materials,
+    pity: playerData.pity,
+    deckSlots: playerData.deckSlots,
+    deck: playerData.deck,
+    owned: playerData.owned,
+    gemUpgrades: playerData.gemUpgrades,
+    storyCleared: playerData.storyCleared,
+    bestScore: playerData.bestScore,
+    bestEndless: playerData.bestEndless,
+    ultraClears: playerData.ultraClears,
+    dailyLogin: playerData.dailyLogin,
+    redeemedCodes: playerData.redeemedCodes,
+    equippedTitle: playerData.equippedTitle,
+    stats: playerData.stats,
+    weeklyMissions: playerData.weeklyMissions,
+  };
+}
+
+function mergeCloudSave(cloud) {
+  if (!cloud || typeof cloud !== 'object') return;
+  playerData.gems = Math.max(playerData.gems, Number(cloud.gems) || 0);
+  playerData.bestScore = Math.max(playerData.bestScore, Number(cloud.bestScore) || 0);
+  playerData.bestEndless = Math.max(playerData.bestEndless, Number(cloud.bestEndless) || 0);
+  playerData.ultraClears = Math.max(playerData.ultraClears, Number(cloud.ultraClears) || 0);
+  playerData.deckSlots = Math.max(playerData.deckSlots, Number(cloud.deckSlots) || 5);
+  if (cloud.materials) {
+    playerData.materials.shards = Math.max(playerData.materials.shards, Number(cloud.materials.shards) || 0);
+    playerData.materials.cores = Math.max(playerData.materials.cores, Number(cloud.materials.cores) || 0);
+    playerData.materials.crystals = Math.max(playerData.materials.crystals, Number(cloud.materials.crystals) || 0);
+  }
+  if (Array.isArray(cloud.storyCleared)) {
+    playerData.storyCleared = [...new Set([...playerData.storyCleared, ...cloud.storyCleared])];
+  }
+  if (Array.isArray(cloud.redeemedCodes)) {
+    playerData.redeemedCodes = [...new Set([...playerData.redeemedCodes, ...cloud.redeemedCodes])];
+  }
+  if (cloud.gemUpgrades) {
+    for (const k of Object.keys(playerData.gemUpgrades)) {
+      playerData.gemUpgrades[k] = Math.max(playerData.gemUpgrades[k] || 0, Number(cloud.gemUpgrades[k]) || 0);
+    }
+  }
+  if (cloud.owned && typeof cloud.owned === 'object') {
+    for (const [hid, entry] of Object.entries(cloud.owned)) {
+      if (!HERO_MAP[hid] || !entry) continue;
+      const cur = playerData.owned[hid];
+      if (!cur) {
+        playerData.owned[hid] = {
+          level: Math.max(1, Number(entry.level) || 1),
+          copies: Math.max(0, Number(entry.copies) || 0),
+          evolved: Boolean(entry.evolved),
+          traitSlots: Math.max(1, Math.min(3, Number(entry.traitSlots) || 1)),
+          traits: Array.isArray(entry.traits) ? entry.traits.filter((t) => TRAITS[t]) : [],
+        };
+      } else {
+        cur.level = Math.max(cur.level, Number(entry.level) || 1);
+        cur.copies = Math.max(cur.copies, Number(entry.copies) || 0);
+        cur.evolved = cur.evolved || Boolean(entry.evolved);
+        cur.traitSlots = Math.max(cur.traitSlots, Number(entry.traitSlots) || 1);
+      }
+    }
+  }
+  if (Array.isArray(cloud.deck) && cloud.deck.length > 0) {
+    const valid = cloud.deck.filter((id) => playerData.owned[id]);
+    if (valid.length > 0) playerData.deck = valid.slice(0, playerData.deckSlots);
+  }
+  if (cloud.equippedTitle) playerData.equippedTitle = cloud.equippedTitle;
+  saveGame();
+}
+
 async function syncRankingToServer(silent = true) {
   if (!playerData.auth || !playerData.auth.loggedIn || !playerData.auth.username) return;
-  // 기본 닉네임 중복 방지: 항상 로그인한 계정 이름 우선 사용
   const activeName = (playerData.nickname && playerData.nickname !== '별수호자')
     ? playerData.nickname
     : playerData.auth.username;
@@ -1626,6 +1878,7 @@ async function syncRankingToServer(silent = true) {
     totalPower: computeTotalPower(),
     deck: playerData.deck.slice(0, 6),
     liveBattle: buildLiveBattleSnapshot(),
+    cloudSave: buildCompactCloudSave(),
   };
 
   try {
@@ -1790,7 +2043,7 @@ function project3D(wx, wy, wz, cw, ch, gw, gh) {
   let sx = cw * 0.5 + rx * scale;
   let sy = ch * 0.50 - (y * cosP - rz * sinP) * scale;
 
-  if (cam.shake > 0) {
+  if (cam.shake > 0 && playerData?.settings?.screenShake !== false) {
     sx += (Math.random() - 0.5) * cam.shake * 14;
     sy += (Math.random() - 0.5) * cam.shake * 14;
   }
@@ -2442,12 +2695,13 @@ function renderBattleCanvas(ctx, cw, ch, b, nowSec) {
       draw() {
         const hop = Math.sin(nowSec * 5.5) * 0.05;
         const pt = project3D(hx, 0.24 + hop, hz, cw, ch, gw, gh);
-        const img = ASSET_IMAGES[selectedHeroId];
+        const img = getHeroImgObj(selectedHeroId);
         const sz = pt.scale * 1.18;
         ctx.save();
         ctx.translate(pt.sx, pt.sy);
         ctx.globalAlpha = 0.68;
         if (selBlocked) ctx.filter = 'sepia(1) saturate(4) hue-rotate(-50deg)';
+        else if (hero && hero.hue) ctx.filter = `hue-rotate(${hero.hue}deg) saturate(1.12)`;
         if (img && img.complete) ctx.drawImage(img, -sz * 0.5, -sz * 0.95, sz, sz);
         ctx.filter = 'none';
         ctx.globalAlpha = 0.96;
@@ -2575,8 +2829,10 @@ function renderBattleCanvas(ctx, cw, ch, b, nowSec) {
           ctx.beginPath(); ctx.ellipse(0, -sz * 0.38, sz * 0.48, sz * 0.52, 0, 0, Math.PI * 2); ctx.fill();
         }
         ctx.scale((1 - breath * 0.5 + recoil * 0.22 + pop * 0.5) * (tw.facing < 0 ? -1 : 1), 1 + breath - recoil * 0.16 + pop);
-        const img = ASSET_IMAGES[tw.heroId];
+        const img = getHeroImgObj(tw.heroId);
+        if (hero && hero.hue) ctx.filter = `hue-rotate(${hero.hue}deg) saturate(1.12)`;
         if (img && img.complete) ctx.drawImage(img, -sz * 0.5, -sz * 0.96, sz, sz);
+        ctx.filter = 'none';
         ctx.restore();
 
         if (isRival) {
@@ -2759,30 +3015,34 @@ function renderBattleCanvas(ctx, cw, ch, b, nowSec) {
     }
   }
 
-  for (const ft of b.floatTexts) {
-    const p = project3D(ft.wx, ft.wy, ft.wz, cw, ch, gw, gh);
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, ft.life / 0.35);
-    drawOutlinedText(ctx, ft.text, p.sx, p.sy, ft.font || '900 14px sans-serif', ft.color || '#fff', '#0f172a', 4);
-    ctx.restore();
+  if (playerData?.settings?.showDamage !== false) {
+    for (const ft of b.floatTexts) {
+      const p = project3D(ft.wx, ft.wy, ft.wz, cw, ch, gw, gh);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, ft.life / 0.35);
+      drawOutlinedText(ctx, ft.text, p.sx, p.sy, ft.font || '900 14px sans-serif', ft.color || '#fff', '#0f172a', 4);
+      ctx.restore();
+    }
   }
 
-  // 테마별 환경 파티클 (벚꽃잎/눈송이/불씨/별가루/물방울)
-  const pColor = theme.id === 'sakura' || theme.id === 'candy' ? 'rgba(249,168,212,0.78)'
-    : theme.id === 'frost' || theme.id === 'crystal' ? 'rgba(224,242,254,0.82)'
-    : theme.id === 'lava' ? 'rgba(251,146,60,0.82)'
-    : theme.id === 'ocean' ? 'rgba(103,232,249,0.72)'
-    : 'rgba(254,240,138,0.68)';
-  ctx.save();
-  ctx.fillStyle = pColor;
-  for (const ap of AMBIENT_PARTICLES) {
-    const px = ((ap.x + nowSec * ap.vx + Math.sin(nowSec + ap.phase) * 0.02 + 1) % 1) * cw;
-    const py = ((ap.y + (theme.id === 'lava' || theme.id === 'ocean' ? -nowSec * ap.vy : nowSec * ap.vy) + 10) % 1) * ch;
-    ctx.beginPath();
-    ctx.arc(px, py, ap.r, 0, Math.PI * 2);
-    ctx.fill();
+  // 테마별 환경 파티클 (설정에 따라 표시/숨김)
+  if (playerData?.settings?.showParticles !== false && !playerData?.settings?.lowPerf) {
+    const pColor = theme.id === 'sakura' || theme.id === 'candy' ? 'rgba(249,168,212,0.78)'
+      : theme.id === 'frost' || theme.id === 'crystal' ? 'rgba(224,242,254,0.82)'
+      : theme.id === 'lava' ? 'rgba(251,146,60,0.82)'
+      : theme.id === 'ocean' ? 'rgba(103,232,249,0.72)'
+      : 'rgba(254,240,138,0.68)';
+    ctx.save();
+    ctx.fillStyle = pColor;
+    for (const ap of AMBIENT_PARTICLES) {
+      const px = ((ap.x + nowSec * ap.vx + Math.sin(nowSec + ap.phase) * 0.02 + 1) % 1) * cw;
+      const py = ((ap.y + (theme.id === 'lava' || theme.id === 'ocean' ? -nowSec * ap.vy : nowSec * ap.vy) + 10) % 1) * ch;
+      ctx.beginPath();
+      ctx.arc(px, py, ap.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
-  ctx.restore();
 }
 
 // ============================================================================
@@ -3139,7 +3399,8 @@ function onEnemyKilled(en, sourceTower) {
 
   SFX.kill();
   b.killsThisBattle += 1;
-  playerData.stats.kills += 1;
+  addWeeklyProgress('kills', 1);
+  if (en.boss) addWeeklyProgress('bossKills', 1);
 
   // 콤보 & 25콤보마다 6초 FEVER MODE
   b.combo += 1;
@@ -3205,7 +3466,7 @@ function collectDrop(drop) {
   } else {
     SFX.chest();
     b.chestsThisBattle += 1;
-    playerData.stats.chests += 1;
+    addWeeklyProgress('chests', 1);
     const roll = Math.random();
     if (roll < 0.30) {
       const g = 140 + b.wave * 35;
@@ -3532,6 +3793,7 @@ function stepBattle(dt) {
     } else if (b.enemies.length === 0) {
       // 현재 웨이브 클리어!
       b.waveActive = false;
+      addWeeklyProgress('wavesCleared', 1);
       const waveBonus = 45 + b.wave * 15;
       b.gold += waveBonus;
       b.score += 120 * b.wave;
@@ -3791,6 +4053,8 @@ function finishBattle(victory, reason) {
       gems += Math.round((b.stage.clearGems + b.diff.clearGems * 0.35) * amp);
       mats = rollMaterialRewards(b.stage.matRolls + Math.floor(b.diff.matRolls * 0.5), b.diff.guaranteedCrystal);
       playerData.stats.stageClears += 1;
+      addWeeklyProgress('stageClears', 1);
+      playerData.stats.stageClears -= 1; // 중복 합산 방지
       if (b.diff.id === 'ultra') playerData.ultraClears += 1;
     } else {
       gems = Math.round(b.wave * 14 * amp);
@@ -3804,7 +4068,7 @@ function finishBattle(victory, reason) {
     if (victory) {
       gems = Math.round(GAME_CONFIG.pvpScoreWinGems * amp);
       mats = rollMaterialRewards(3, 0);
-      playerData.stats.rivalWins += 1;
+      addWeeklyProgress('rivalWins', 1);
     } else {
       gems = Math.round(35 * amp);
     }
@@ -3812,7 +4076,7 @@ function finishBattle(victory, reason) {
     if (victory) {
       gems = Math.round(GAME_CONFIG.pvpBaseWinGems * amp);
       mats = rollMaterialRewards(5, 1);
-      playerData.stats.rivalWins += 1;
+      addWeeklyProgress('rivalWins', 1);
     } else {
       gems = Math.round(45 * amp);
     }
@@ -3862,7 +4126,7 @@ function renderBattleHotbar() {
       <div class="hotbar-slot rarity-${h.rarity} ${sel ? 'selected' : ''} ${maxed ? 'maxed' : ''}" onclick="selectDeckSlot('${hid}')">
         <span class="hotbar-cnt">${cur}/${maxStr}</span>
         <span class="hotbar-key">[${idx + 1}]</span>
-        <img src="${ASSETS[hid]}" alt="${escapeHtml(h.name)}" />
+        <img src="${getHeroImgSrc(hid)}" style="${getHeroHueStyle(hid)}" alt="${escapeHtml(h.name)}" />
         <div class="hotbar-name">${escapeHtml(h.name)}</div>
         <div class="hotbar-cost">${h.cost}G</div>
       </div>
@@ -3898,7 +4162,7 @@ function openTowerInspector(tw) {
 
   el.innerHTML = `
     <div style="display:flex; align-items:center; gap:9px; margin-bottom:8px;">
-      <img src="${ASSETS[tw.heroId]}" style="width:54px; height:54px; object-fit:contain; border-radius:10px; border:2px solid ${rar.color}; background:rgba(15,23,42,0.8);" />
+      <img src="${getHeroImgSrc(tw.heroId)}" style="width:54px; height:54px; object-fit:contain; border-radius:10px; border:2px solid ${rar.color}; background:rgba(15,23,42,0.8); ${getHeroHueStyle(tw.heroId)}" />
       <div style="flex:1; min-width:0;">
         <div style="font-size:13.5px; font-weight:900; color:${rar.color};">${escapeHtml(h.name)}</div>
         <div style="font-size:11.5px; color:#fde047; font-weight:800;">${'★'.repeat(tw.stars)}${'☆'.repeat(5 - tw.stars)} (Lv.${curS.level}${curS.evolved ? ' · ✨진화' : ''})</div>
@@ -3941,6 +4205,7 @@ function upgradeSelectedTower() {
   tw.investedGold += cost;
   tw.stars += 1;
   tw.age = 0;
+  addWeeklyProgress('upgrades', 1);
   SFX.upgrade();
   battle.vfx.push({ kind: 'ring', wx: tw.gx + 0.5, wz: tw.gz + 0.5, radius: 1.3, color: '#fde047', life: 0.4, maxLife: 0.4 });
   openTowerInspector(tw);
@@ -4310,6 +4575,7 @@ function pickWavePerk(idx) {
 // ============================================================================
 
 let currentLobbyTab = 'play';
+let currentStoryChapter = 1;
 let lastGachaResults = [];
 let synthPickA = null;
 let synthPickB = null;
@@ -4347,10 +4613,13 @@ function updateLobbyTopbar() {
     }
   }
 
-  // 미션 수령 가능 알림 배지
-  const claimable = MISSIONS_DATA.filter((m) =>
-    !playerData.claimedMissions.includes(m.id) && (playerData.stats[m.stat] || 0) >= m.target
-  ).length;
+  // 주간 미션 수령 가능 알림 배지
+  ensureWeeklyMissions();
+  const wm = playerData.weeklyMissions;
+  const claimable = wm.activeIds.filter((id) => {
+    const m = MISSIONS_DATA.find((x) => x.id === id);
+    return m && !wm.claimedIds.includes(id) && (wm.progress[m.stat] || 0) >= m.target;
+  }).length;
   const badge = document.getElementById('missionBadge');
   if (badge) {
     badge.style.display = claimable > 0 ? 'grid' : 'none';
@@ -4416,7 +4685,7 @@ function renderPlayTab() {
     return `
       <div class="deck-slot-card filled rarity-${h.rarity} ${own.evolved ? 'evolved' : ''}" onclick="openHeroDetailModal('${hid}')">
         <span class="lv-tag">Lv.${own.level}</span>
-        <img src="${ASSETS[hid]}" alt="${escapeHtml(h.name)}" />
+        <img src="${getHeroImgSrc(hid)}" style="${getHeroHueStyle(hid)}" alt="${escapeHtml(h.name)}" />
         <div class="unit-name" style="font-size:10.5px;">${escapeHtml(h.name)}</div>
         <div class="unit-meta" style="color:#fde047;">${h.cost}G</div>
       </div>
@@ -4437,7 +4706,15 @@ function renderPlayTab() {
     <button class="map-chip ${s.map === m.id ? 'active' : ''}" onclick="setSetting('map','${m.id}')">${m.icon} ${m.name}</button>
   `).join('');
 
-  const storyCards = STORY_STAGES.map((st, idx) => {
+  const chapterTabs = STORY_CHAPTER_META.map((cm) => {
+    const chStages = STORY_STAGES.filter((st) => st.chapter === cm.ch);
+    const chCleared = chStages.filter((st) => playerData.storyCleared.includes(st.id)).length;
+    return `<button class="map-chip ${currentStoryChapter === cm.ch ? 'active' : ''}" onclick="currentStoryChapter=${cm.ch}; renderLobbyTab();">Ch.${cm.ch} (${chCleared}/5)</button>`;
+  }).join('');
+
+  const curChapterStages = STORY_STAGES.filter((st) => st.chapter === currentStoryChapter);
+  const storyCards = curChapterStages.map((st) => {
+    const idx = STORY_STAGES.indexOf(st);
     const cleared = playerData.storyCleared.includes(st.id);
     const unlocked = idx === 0 || playerData.storyCleared.includes(STORY_STAGES[idx - 1].id);
     const m = MAP_THEMES[st.map];
@@ -4466,7 +4743,7 @@ function renderPlayTab() {
           <span class="rbx-feed-pill" style="border-color:#38bdf8; color:#7dd3fc;">🔥 연속 출석 ${playerData.dailyLogin.streak}일</span>
         </div>
         <div class="hero-banner-title">⭐ 별(Star) 수호자 3D 타워 디펜스</div>
-        <div class="hero-banner-sub">48종 개성 넘치는 별 영웅 · 3슬롯 다중 신화 특성 · 12종 3D 블록 맵 · 24 스테이지 · 실시간 관전 & 1:1 PvP!</div>
+        <div class="hero-banner-sub">100종 개성 넘치는 별 영웅 · 3슬롯 다중 신화 특성 · 12종 3D 블록 맵 · 100 스테이지 · 주간 미션 · 실시간 관전 & 1:1 PvP!</div>
       </div>
     </div>
 
@@ -4524,7 +4801,8 @@ function renderPlayTab() {
     </div>
 
     <div class="panel">
-      <div class="rbx-ribbon green"><span>📖 스토리 모드 (${STORY_STAGES.length}개 스테이지 · ${playerData.storyCleared.length}/${STORY_STAGES.length} 클리어)</span><span>높은 보석·재료 보상</span></div>
+      <div class="rbx-ribbon green"><span>📖 스토리 모드 (${STORY_STAGES.length}개 스테이지 · ${playerData.storyCleared.length}/${STORY_STAGES.length} 클리어)</span><span>챕터 1 ~ 20</span></div>
+      <div class="map-chip-row">${chapterTabs}</div>
       <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:8px;">
         ${storyCards}
       </div>
@@ -4580,7 +4858,7 @@ function renderGachaTab() {
                <div class="unit-card rarity-${h.rarity} gacha-card-anim" style="animation-delay:${Math.min(idx, 24) * 35}ms;" onclick="openHeroDetailModal('${h.id}')">
                  <span class="rarity-tag">${rar.short}</span>
                  <span class="lv-tag">${res.isNew ? 'NEW!' : '+1조각'}</span>
-                 <img src="${ASSETS[h.id]}" alt="${escapeHtml(h.name)}" />
+                 <img src="${getHeroImgSrc(h.id)}" style="${getHeroHueStyle(h.id)}" alt="${escapeHtml(h.name)}" />
                  <div class="unit-name">${escapeHtml(h.name)}</div>
                  <div class="unit-meta" style="color:${rar.color};">공 ${h.atk} · 사 ${h.range}</div>
                </div>
@@ -4660,7 +4938,7 @@ function doGacha(count) {
     return;
   }
   playerData.gems -= cost;
-  playerData.stats.pulls += count;
+  addWeeklyProgress('pulls', count);
 
   const results = [];
   for (let i = 0; i < count; i++) results.push(rollOneGachaHero());
@@ -4692,7 +4970,7 @@ function showUltraReveal(heroId, subtitle = '초희귀 별 영웅 획득!') {
     <div style="display:inline-block; margin:8px 0; padding:4px 12px; border-radius:999px; border:2px solid ${rar.color}; color:${rar.color}; font-weight:900; font-size:13px; background:rgba(9,14,26,0.85);">
       ${rar.name} 등급 · 확률 ${rar.rate}%
     </div>
-    <div><img src="${ASSETS[h.id]}" alt="${escapeHtml(h.name)}" /></div>
+    <div><img src="${getHeroImgSrc(h.id)}" style="${getHeroHueStyle(h.id)}" alt="${escapeHtml(h.name)}" /></div>
     <div style="font-size:24px; font-weight:900; color:#fff; text-shadow:0 3px 0 #090e1a; margin:6px 0;">${escapeHtml(h.name)}</div>
     <div style="font-size:13px; color:#cbd5e1; margin-bottom:12px;">${escapeHtml(h.desc)}</div>
     <div class="insp-stat-row"><span>기본 공격력 / 공속 / 사거리</span><span style="color:#fde047;">${h.atk} / ${h.aspd}/s / ${h.range}</span></div>
@@ -4727,7 +5005,7 @@ function renderRosterTab() {
         <span class="rarity-tag">${rar.short}</span>
         ${own ? `<span class="lv-tag">Lv.${own.level}${own.evolved ? '✨' : ''}</span>` : ''}
         ${inDeck ? `<span class="equipped-tag">출전</span>` : ''}
-        <img src="${ASSETS[h.id]}" alt="${isMysteryHidden ? '???' : escapeHtml(h.name)}" />
+        <img src="${getHeroImgSrc(h.id)}" style="${isMysteryHidden ? '' : getHeroHueStyle(h.id)}" alt="${isMysteryHidden ? '???' : escapeHtml(h.name)}" />
         <div class="unit-name">${isMysteryHidden ? '??? (미발견)' : escapeHtml(h.name)}</div>
         <div class="unit-meta">
           ${own ? `공 ${st.atk} · 특성 ${own.traits.length}/${own.traitSlots}` : (isMysteryHidden ? '초극희귀 별신' : `미보유 · ${h.cost}G`)}
@@ -4797,7 +5075,7 @@ function openHeroDetailModal(heroId) {
       <button class="rbx-btn sm dark" onclick="closeModal()">✕</button>
     </div>
     <div style="display:flex; gap:12px; align-items:center; margin-bottom:10px;">
-      <img src="${ASSETS[heroId]}" style="width:88px; height:88px; object-fit:contain; border-radius:12px; border:2.5px solid ${own.evolved ? '#fde047' : rar.color}; background:#0f172a; padding:4px;" />
+      <img src="${getHeroImgSrc(heroId)}" style="width:88px; height:88px; object-fit:contain; border-radius:12px; border:2.5px solid ${own.evolved ? '#fde047' : rar.color}; background:#0f172a; padding:4px; ${getHeroHueStyle(heroId)}" />
       <div style="flex:1;">
         <div style="font-size:12.5px; color:#cbd5e1; margin-bottom:6px;">${escapeHtml(h.desc)}</div>
         <div class="insp-stat-row"><span>현재 전투력 스탯</span><span style="color:#fde047;">공 ${st.atk} · 속 ${st.aspd}/s · 사 ${st.range}</span></div>
@@ -5132,7 +5410,7 @@ function renderRankingTab() {
 
   const rowsHtml = list.length > 0 ? list.map((r) => {
     const isMe = r.playerId === playerData.playerId;
-    const deckIcons = (r.deck || []).slice(0, 6).map((hid) => ASSETS[hid] ? `<img src="${ASSETS[hid]}" alt="" />` : '').join('');
+    const deckIcons = (r.deck || []).slice(0, 6).map((hid) => `<img src="${getHeroImgSrc(hid)}" style="${getHeroHueStyle(hid)}" alt="" />`).join('');
     const rivalJson = escapeHtml(JSON.stringify({ nickname: r.nickname, bestScore: Math.max(1500, r.bestScore || 2500), deck: r.deck || [] }));
     return `
       <div class="rank-row ${isMe ? 'me' : ''}">
@@ -5191,8 +5469,8 @@ function renderRankingTab() {
       <div class="panel">
         <div class="rbx-ribbon cyan"><span>👤 내 프로필 & 실제 친구 코드 (BTD1)</span></div>
         <div style="display:flex; gap:6px; margin-bottom:10px;">
-          <input id="nickInput" class="input-rbx" style="flex:1;" maxlength="18" value="${escapeHtml(playerData.nickname)}" placeholder="닉네임 (최대 18자)" />
-          <button class="rbx-btn sm green" onclick="saveNickname()">닉네임 저장</button>
+          <input id="nickInput" class="input-rbx" style="flex:1;" maxlength="18" value="${escapeHtml(playerData.nickname)}" placeholder="새 이름 (2~18자)" />
+          <button class="rbx-btn sm gold" onclick="saveNickname()">✏️ 이름 변경 (${adminSessionPin ? '무료' : '100💎'})</button>
         </div>
         <div style="display:flex; gap:6px; margin-bottom:10px;">
           <button class="rbx-btn sm gold" style="flex:1;" onclick="copyFriendCode()">📋 내 친구 코드 복사</button>
@@ -5211,15 +5489,42 @@ function renderRankingTab() {
   `;
 }
 
-function saveNickname() {
-  const raw = document.getElementById('nickInput')?.value || '';
+async function saveNickname(fromSettings = false) {
+  const inp = document.getElementById(fromSettings ? 'settingsNickInput' : 'nickInput');
+  const raw = inp?.value || '';
   const cleaned = raw.replace(/<[^>]*>/g, '').replace(/[<>'"`\\]/g, '').trim().slice(0, 18);
-  if (cleaned.length < 2) { showToast('닉네임은 2~18자로 입력해 주세요.', 'warn'); return; }
-  playerData.nickname = cleaned;
-  if (playerData.auth && playerData.auth.loggedIn) playerData.auth.username = cleaned;
-  saveGame();
-  syncRankingToServer(false).then(() => fetchRankings(liveRankState.sort)).then(renderLobbyTab);
-  showToast(`닉네임이 "${playerData.nickname}"(으)로 저장되었습니다!`, 'good');
+  if (cleaned.length < 2 || cleaned === '별수호자') {
+    showToast('새 이름은 2~18자의 고유 이름으로 입력해 주세요.', 'warn');
+    return;
+  }
+  if (cleaned === playerData.nickname) {
+    showToast('현재 이름과 같습니다.', 'info');
+    return;
+  }
+  const isAdminFree = Boolean(adminSessionPin);
+  if (!isAdminFree && playerData.gems < 100) {
+    showToast('이름 변경에는 보석 100💎이 필요합니다!', 'warn');
+    return;
+  }
+  try {
+    const res = isAdminFree
+      ? await callAdminApi({ action: 'admin_rename', adminPin: adminSessionPin, targetPlayerId: playerData.playerId, newName: cleaned })
+      : await callAuthApi({ action: 'auth_rename', playerId: playerData.playerId, pin4: playerData.auth?.pin4 || '', newName: cleaned });
+    if (!res || !res.ok) {
+      showToast(res?.error || '이름 변경에 실패했습니다.', 'bad');
+      return;
+    }
+    if (!isAdminFree) playerData.gems -= 100;
+    playerData.nickname = cleaned;
+    if (playerData.auth) playerData.auth.username = cleaned;
+    saveGame();
+    SFX.upgrade();
+    showToast(`✏️ 이름이 "${cleaned}"(으)로 변경되었습니다! ${isAdminFree ? '(관리자 무료)' : '(-100💎)'}`, 'good');
+    syncRankingToServer(true).then(() => fetchRankings(liveRankState.sort)).then(renderLobbyTab);
+    if (fromSettings) openSettingsModal();
+  } catch {
+    showToast('서버 연결 오류로 이름을 변경하지 못했습니다.', 'bad');
+  }
 }
 
 function copyFriendCode() {
@@ -5275,12 +5580,16 @@ function startRivalBattle(mode, rival) {
 }
 
 // ----------------------------------------------------------------------------
-// 탭 6: 🎯 성장 미션 8종
+// 탭 6: 🎯 주간 성장 미션 (매주 1회 자동 초기화 · 16종 중 8개 활성 · 50💎 미션 교체!)
 // ----------------------------------------------------------------------------
 function renderMissionsTab() {
-  const rows = MISSIONS_DATA.map((m) => {
-    const cur = playerData.stats[m.stat] || 0;
-    const claimed = playerData.claimedMissions.includes(m.id);
+  ensureWeeklyMissions();
+  const wm = playerData.weeklyMissions;
+  const rows = wm.activeIds.map((mid, slotIdx) => {
+    const m = MISSIONS_DATA.find((x) => x.id === mid);
+    if (!m) return '';
+    const cur = wm.progress[m.stat] || 0;
+    const claimed = wm.claimedIds.includes(m.id);
     const done = cur >= m.target;
     const pct = Math.min(100, Math.round((cur / m.target) * 100));
     return `
@@ -5292,33 +5601,59 @@ function renderMissionsTab() {
             <div style="height:100%; width:${pct}%; background:${done ? '#22c55e' : '#38bdf8'};"></div>
           </div>
         </div>
-        <button class="rbx-btn sm ${claimed ? 'dark' : (done ? 'gold' : 'dark')}" ${(!claimed && done) ? '' : 'disabled'} onclick="claimMission('${m.id}')">
-          ${claimed ? '✅ 수령 완료' : (done ? '🎁 보상 받기' : '진행 중')}
-        </button>
+        <div style="display:flex; gap:6px; align-items:center;">
+          ${!claimed ? `<button class="rbx-btn sm purple" onclick="rerollWeeklyMission(${slotIdx})" title="다른 미션으로 교체">🔄 50💎 변경</button>` : ''}
+          <button class="rbx-btn sm ${claimed ? 'dark' : (done ? 'gold' : 'dark')}" ${(!claimed && done) ? '' : 'disabled'} onclick="claimMission('${m.id}')">
+            ${claimed ? '✅ 수령 완료' : (done ? '🎁 보상 받기' : '진행 중')}
+          </button>
+        </div>
       </div>
     `;
   }).join('');
 
   return `
     <div class="panel">
-      <div class="rbx-ribbon green"><span>🎯 성장 미션 8종</span><span>달성 시 즉시 보석·재료 지급</span></div>
+      <div class="rbx-ribbon green">
+        <span>🎯 주간 미션 (${wm.weekKey} · 8개 활성 / 총 16종 풀)</span>
+        <span>⏰ ${getNextMondayCountdown()}</span>
+      </div>
+      <div style="font-size:12px; color:#cbd5e1; margin-bottom:10px;">
+        매주 월요일 00시에 주간 미션이 자동으로 초기화됩니다! 마음에 들지 않는 미션은 <b>50💎</b>으로 다른 미션으로 바꿀 수 있습니다.
+      </div>
       ${rows}
     </div>
   `;
 }
 
+function rerollWeeklyMission(slotIdx) {
+  ensureWeeklyMissions();
+  if (playerData.gems < 50) { showToast('미션 변경에는 보석 50💎이 필요합니다!', 'warn'); return; }
+  const wm = playerData.weeklyMissions;
+  const candidates = MISSIONS_DATA.filter((m) => !wm.activeIds.includes(m.id));
+  if (candidates.length === 0) { showToast('교체 가능한 다른 미션이 없습니다.', 'warn'); return; }
+  playerData.gems -= 50;
+  const nextM = candidates[Math.floor(Math.random() * candidates.length)];
+  wm.activeIds[slotIdx] = nextM.id;
+  SFX.gacha();
+  saveGame();
+  showToast(`🔄 미션 교체 완료: [${nextM.title}]`, 'good');
+  renderLobbyTab();
+}
+
 function claimMission(id) {
+  ensureWeeklyMissions();
+  const wm = playerData.weeklyMissions;
   const m = MISSIONS_DATA.find((x) => x.id === id);
-  if (!m || playerData.claimedMissions.includes(id)) return;
-  if ((playerData.stats[m.stat] || 0) < m.target) return;
-  playerData.claimedMissions.push(id);
+  if (!m || wm.claimedIds.includes(id)) return;
+  if ((wm.progress[m.stat] || 0) < m.target) return;
+  wm.claimedIds.push(id);
   playerData.gems += m.gems;
   playerData.materials.shards += m.shards;
   playerData.materials.cores += m.cores;
   playerData.materials.crystals += m.crystals;
   SFX.chest();
   saveGame();
-  showToast(`🎁 미션 완료! +${m.gems}💎 및 진화 재료 획득!`, 'good');
+  showToast(`🎁 주간 미션 완료! +${m.gems}💎 및 진화 재료 획득!`, 'good');
   renderLobbyTab();
 }
 
@@ -5470,8 +5805,9 @@ function renderAdminDashboard(currentNotice) {
         </div>
         <div class="adm-p-foot">
           <span class="adm-p-id">ID: ${escapeHtml(p.playerId)}</span>
-          <div style="display:flex; gap:5px;">
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
             <button class="rbx-btn sm cyan" onclick="openSpectateModal('${escapeHtml(p.playerId)}','${escapeHtml(p.nickname)}')">👁️ 관전/보스</button>
+            <button class="rbx-btn sm purple" onclick="openAdminRenameModal('${escapeHtml(p.playerId)}','${escapeHtml(p.nickname)}')">✏️ 이름</button>
             <button class="rbx-btn sm gold" onclick="adminPickGiftTarget('${escapeHtml(p.playerId)}')">🎁 선물</button>
             <button class="rbx-btn sm red" onclick="adminDeletePlayer('${escapeHtml(p.playerId)}')">🗑️ 삭제</button>
           </div>
@@ -5780,6 +6116,7 @@ async function submitAuthLogin() {
     playerData.playerId = res.playerId;
     playerData.nickname = res.username;
     playerData.auth = { loggedIn: true, username: res.username, pin4: res.pin4 };
+    if (res.cloudSave) mergeCloudSave(res.cloudSave);
     saveGame();
     closeAuthOverlay();
     SFX.upgrade();
@@ -5808,6 +6145,7 @@ async function submitAuthRegister() {
     playerData.playerId = res.playerId;
     playerData.nickname = res.username;
     playerData.auth = { loggedIn: true, username: res.username, pin4: res.pin4 };
+    if (res.cloudSave) mergeCloudSave(res.cloudSave);
     saveGame();
     closeAuthOverlay();
     SFX.legend();
@@ -6016,6 +6354,134 @@ function redeemPromoCode() {
   renderLobbyTab();
 }
 
+// ----------------------------------------------------------------------------
+// ⚙️ 게임 설정 모달 (사운드/그래픽/조이스틱/계정 이름 변경 100💎/로그아웃/백업)
+// ----------------------------------------------------------------------------
+function applySettingsUi() {
+  const s = playerData.settings;
+  const dpad = document.getElementById('mobileDpad');
+  if (dpad) {
+    const px = s.dpadSize === 'sm' ? 86 : (s.dpadSize === 'lg' ? 124 : 104);
+    dpad.style.width = px + 'px';
+    dpad.style.height = px + 'px';
+    if (s.showDpadPc) dpad.style.display = 'block';
+    else dpad.style.display = '';
+  }
+}
+
+function updateSettingToggle(key, val) {
+  playerData.settings[key] = val;
+  saveGame();
+  applySettingsUi();
+  if (key === 'muted') {
+    const label = val ? '🔇' : '🔊';
+    const a = document.getElementById('lobbyMuteBtn');
+    const b = document.getElementById('battleMuteBtn');
+    if (a) a.textContent = label;
+    if (b) b.textContent = label;
+  }
+  openSettingsModal();
+}
+
+function openSettingsModal() {
+  const s = playerData.settings;
+  const volPct = Math.round((typeof s.sfxVolume === 'number' ? s.sfxVolume : 0.85) * 100);
+  const renameCostLabel = adminSessionPin ? '무료 (관리자)' : '100💎';
+
+  openModal(`
+    <div class="rbx-ribbon cyan"><span>⚙️ 게임 설정</span><button class="rbx-btn sm dark" onclick="closeModal()">✕</button></div>
+
+    <!-- 사운드 & 그래픽 -->
+    <div style="font-size:12.5px; font-weight:900; color:#fde047; margin:6px 0;">🔊 사운드 & 그래픽</div>
+    <div class="insp-stat-row">
+      <span>효과음 볼륨 (${volPct}%)</span>
+      <input type="range" min="0" max="100" value="${volPct}" style="width:130px;" oninput="playerData.settings.sfxVolume=this.value/100; saveGame();" onchange="openSettingsModal()" />
+    </div>
+    <div class="insp-stat-row">
+      <span>음소거</span>
+      <button class="rbx-btn sm ${s.muted ? 'red' : 'green'}" onclick="updateSettingToggle('muted', ${!s.muted})">${s.muted ? '🔇 꺼짐' : '🔊 켜짐'}</button>
+    </div>
+    <div class="insp-stat-row">
+      <span>그래픽 모드 (모바일 최적화)</span>
+      <button class="rbx-btn sm ${s.lowPerf ? 'gold' : 'cyan'}" onclick="updateSettingToggle('lowPerf', ${!s.lowPerf})">${s.lowPerf ? '🔋 절전 모드' : '✨ 고화질'}</button>
+    </div>
+    <div class="insp-stat-row">
+      <span>환경 파티클 (꽃잎·눈·불씨)</span>
+      <button class="rbx-btn sm ${s.showParticles !== false ? 'green' : 'dark'}" onclick="updateSettingToggle('showParticles', ${s.showParticles === false})">${s.showParticles !== false ? '켜짐' : '꺼짐'}</button>
+    </div>
+    <div class="insp-stat-row">
+      <span>데미지 숫자 팝업</span>
+      <button class="rbx-btn sm ${s.showDamage !== false ? 'green' : 'dark'}" onclick="updateSettingToggle('showDamage', ${s.showDamage === false})">${s.showDamage !== false ? '켜짐' : '꺼짐'}</button>
+    </div>
+    <div class="insp-stat-row">
+      <span>타격/보스 화면 흔들림</span>
+      <button class="rbx-btn sm ${s.screenShake !== false ? 'green' : 'dark'}" onclick="updateSettingToggle('screenShake', ${s.screenShake === false})">${s.screenShake !== false ? '켜짐' : '꺼짐'}</button>
+    </div>
+
+    <!-- 조작 & 조이스틱 -->
+    <div style="font-size:12.5px; font-weight:900; color:#7dd3fc; margin:10px 0 6px;">🕹️ 모바일 조이스틱 & 전투</div>
+    <div class="insp-stat-row">
+      <span>조이스틱 크기</span>
+      <div style="display:flex; gap:4px;">
+        <button class="rbx-btn sm ${s.dpadSize === 'sm' ? 'gold' : 'dark'}" onclick="updateSettingToggle('dpadSize','sm')">작게</button>
+        <button class="rbx-btn sm ${(!s.dpadSize || s.dpadSize === 'md') ? 'gold' : 'dark'}" onclick="updateSettingToggle('dpadSize','md')">보통</button>
+        <button class="rbx-btn sm ${s.dpadSize === 'lg' ? 'gold' : 'dark'}" onclick="updateSettingToggle('dpadSize','lg')">크게</button>
+      </div>
+    </div>
+    <div class="insp-stat-row">
+      <span>PC에서도 가상 조이스틱 표시</span>
+      <button class="rbx-btn sm ${s.showDpadPc ? 'green' : 'dark'}" onclick="updateSettingToggle('showDpadPc', ${!s.showDpadPc})">${s.showDpadPc ? '표시' : '자동(모바일만)'}</button>
+    </div>
+
+    <!-- 계정 · 이름 변경 · 백업 · 로그아웃 -->
+    <div style="font-size:12.5px; font-weight:900; color:#c084fc; margin:10px 0 6px;">👤 계정 관리 (기록은 클라우드+로컬 4중 영구 보존!)</div>
+    <div class="insp-stat-row">
+      <span>현재 계정</span>
+      <span style="color:#fde047;">${escapeHtml(playerData.nickname)} (PIN: ${escapeHtml(playerData.auth?.pin4 || '----')})</span>
+    </div>
+    <div style="display:flex; gap:6px; margin:8px 0;">
+      <input id="settingsNickInput" class="input-rbx" style="flex:1;" maxlength="18" value="${escapeHtml(playerData.nickname)}" placeholder="새 이름 (2~18자)" />
+      <button class="rbx-btn sm gold" onclick="saveNickname(true)">✏️ 변경 (${renameCostLabel})</button>
+    </div>
+    <div style="display:flex; gap:8px; margin-top:10px;">
+      <button class="rbx-btn sm dark" style="flex:1;" onclick="openBackupModal()">💾 수동 백업/복원</button>
+      <button class="rbx-btn sm red" style="flex:1;" onclick="closeModal(); logoutAccount();">🚪 로그아웃</button>
+    </div>
+  `);
+}
+
+function openAdminRenameModal(targetPid, curName) {
+  openModal(`
+    <div class="rbx-ribbon purple"><span>✏️ 관리자 무료 이름 변경</span><button class="rbx-btn sm dark" onclick="loadAdminDashboard()">⬅️</button></div>
+    <p style="font-size:12.5px; color:#cbd5e1; margin:8px 0;">대상: <b>${escapeHtml(curName)}</b> (${escapeHtml(targetPid)})</p>
+    <div style="display:flex; gap:8px;">
+      <input id="admNewNameInput" class="input-rbx" style="flex:1;" maxlength="18" value="${escapeHtml(curName)}" placeholder="새 이름 (2~18자)" />
+      <button class="rbx-btn gold" onclick="submitAdminRename('${escapeHtml(targetPid)}')">무료 변경</button>
+    </div>
+  `);
+}
+
+async function submitAdminRename(targetPlayerId) {
+  const newName = (document.getElementById('admNewNameInput')?.value || '').trim();
+  if (newName.length < 2) { showToast('2~18자로 입력해 주세요.', 'warn'); return; }
+  try {
+    const res = await callAdminApi({ action: 'admin_rename', adminPin: adminSessionPin, targetPlayerId, newName });
+    if (res && res.ok) {
+      if (targetPlayerId === playerData.playerId) {
+        playerData.nickname = res.newName;
+        if (playerData.auth) playerData.auth.username = res.newName;
+        saveGame();
+      }
+      showToast(`✏️ 이름이 "${res.newName}"(으)로 변경되었습니다!`, 'good');
+      loadAdminDashboard();
+    } else {
+      showToast(res?.error || '변경 실패', 'bad');
+    }
+  } catch {
+    showToast('이름 변경 오류', 'bad');
+  }
+}
+
 // ============================================================================
 // 6. 🌐 실시간 음성 번역 패널 (16kHz PCM -> /ws/live-translate -> 24kHz PCM) & 부트
 // ============================================================================
@@ -6197,8 +6663,10 @@ function stopLiveTranslate() {
 // ============================================================================
 async function bootApp() {
   await loadGame();
+  ensureWeeklyMissions();
   preloadAssets();
   initBattleInputs();
+  applySettingsUi();
 
   const muteLabel = playerData.settings.muted ? '🔇' : '🔊';
   document.getElementById('lobbyMuteBtn').textContent = muteLabel;

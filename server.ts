@@ -75,6 +75,7 @@ interface RankingsStore {
   version: number;
   players: Record<string, RankingEntry>;
   accounts: Record<string, AccountRecord>;
+  saves: Record<string, Record<string, unknown>>;
   gifts: Record<string, AdminGift[]>;
   liveCommands: Record<string, LiveCommand[]>;
   notice: string;
@@ -82,7 +83,7 @@ interface RankingsStore {
 
 const ADMIN_PIN = process.env.ADMIN_PIN || 'star2026';
 const PIN4_RE = /^\d{4}$/;
-let store: RankingsStore = { version: 3, players: {}, accounts: {}, gifts: {}, liveCommands: {}, notice: '' };
+let store: RankingsStore = { version: 4, players: {}, accounts: {}, saves: {}, gifts: {}, liveCommands: {}, notice: '' };
 const liveBattleSnapshots = new Map<string, Record<string, unknown>>();
 let saveInFlight: Promise<void> = Promise.resolve();
 
@@ -163,9 +164,10 @@ async function loadRankings(): Promise<void> {
     const parsed = JSON.parse(raw) as Partial<RankingsStore>;
     if (parsed && typeof parsed.players === 'object' && parsed.players !== null) {
       store = {
-        version: 3,
+        version: 4,
         players: parsed.players,
         accounts: (parsed.accounts && typeof parsed.accounts === 'object') ? parsed.accounts : {},
+        saves: (parsed.saves && typeof parsed.saves === 'object') ? parsed.saves : {},
         gifts: (parsed.gifts && typeof parsed.gifts === 'object') ? parsed.gifts : {},
         liveCommands: (parsed.liveCommands && typeof parsed.liveCommands === 'object') ? parsed.liveCommands : {},
         notice: typeof parsed.notice === 'string' ? parsed.notice : '',
@@ -176,7 +178,7 @@ async function loadRankings(): Promise<void> {
     if (code !== 'ENOENT') {
       console.warn('[Rankings] Failed to load rankings.json, starting fresh:', err);
     }
-    store = { version: 3, players: {}, accounts: {}, gifts: {}, liveCommands: {}, notice: '' };
+    store = { version: 4, players: {}, accounts: {}, saves: {}, gifts: {}, liveCommands: {}, notice: '' };
   }
 }
 
@@ -290,9 +292,9 @@ app.post('/api/rankings/sync', rateLimitMiddleware, async (req: Request, res: Re
   const nickname = sanitizeNickname(body.nickname);
   const incomingScore = clampInt(body.bestScore, 0, 999_999_999);
   const incomingEndless = clampInt(body.bestEndless, 0, 9999);
-  const incomingStory = clampInt(body.storyCleared, 0, 24);
+  const incomingStory = clampInt(body.storyCleared, 0, 100);
   const incomingUltra = clampInt(body.ultraClears, 0, 9999);
-  const incomingSecret = clampInt(body.secretCount, 0, 60);
+  const incomingSecret = clampInt(body.secretCount, 0, 100);
   const incomingMystery = clampInt(body.mysteryCount, 0, 20);
   const incomingPower = clampInt(body.totalPower, 0, 999_999_999);
   const deck = sanitizeDeck(body.deck);
@@ -322,6 +324,9 @@ app.post('/api/rankings/sync', rateLimitMiddleware, async (req: Request, res: Re
     updatedAt: now,
   };
 
+  if (body.cloudSave && typeof body.cloudSave === 'object') {
+    store.saves[playerId] = body.cloudSave as Record<string, unknown>;
+  }
   store.players[playerId] = nextEntry;
 
   const pendingGifts = Array.isArray(store.gifts[playerId]) ? store.gifts[playerId] : [];
@@ -379,7 +384,34 @@ app.post('/api/auth', rateLimitMiddleware, async (req: Request, res: Response) =
     if (rec.pin4 !== pin4) { res.json({ ok: false, error: '4자리 비밀번호가 일치하지 않습니다.' }); return; }
     rec.lastLoginAt = now;
     await persistRankings();
-    res.json({ ok: true, username: rec.username, pin4: rec.pin4, playerId: rec.playerId });
+    res.json({ ok: true, username: rec.username, pin4: rec.pin4, playerId: rec.playerId, cloudSave: store.saves[rec.playerId] || null });
+    return;
+  }
+
+  if (action === 'auth_rename') {
+    const rPid = String(body.playerId || '').trim();
+    const newName = sanitizeNickname(body.newName);
+    if (!PLAYER_ID_RE.test(rPid) || !PIN4_RE.test(pin4) || newName.length < 2 || newName === '별수호자') {
+      res.json({ ok: false, error: '올바른 이름(2~18자)을 입력해 주세요.' });
+      return;
+    }
+    const foundKey = Object.keys(store.accounts).find((k) => store.accounts[k].playerId === rPid);
+    if (!foundKey || store.accounts[foundKey].pin4 !== pin4) {
+      res.json({ ok: false, error: '계정 인증에 실패했습니다.' });
+      return;
+    }
+    const newKey = newName.toLowerCase();
+    if (newKey !== foundKey && store.accounts[newKey]) {
+      res.json({ ok: false, error: '이미 사용 중인 이름입니다.' });
+      return;
+    }
+    const acc = store.accounts[foundKey];
+    delete store.accounts[foundKey];
+    acc.username = newName;
+    store.accounts[newKey] = acc;
+    if (store.players[rPid]) store.players[rPid].nickname = newName;
+    await persistRankings();
+    res.json({ ok: true, username: newName });
     return;
   }
 
@@ -398,6 +430,28 @@ app.post('/api/admin', rateLimitMiddleware, async (req: Request, res: Response) 
 
   if (action === 'admin_verify') {
     res.json({ ok: true, notice: store.notice || '' });
+    return;
+  }
+
+  if (action === 'admin_rename') {
+    const arPid = String(body.targetPlayerId || '').trim();
+    const arName = sanitizeNickname(body.newName);
+    if (!PLAYER_ID_RE.test(arPid) || arName.length < 2) {
+      res.json({ ok: false, error: '올바른 대상과 새 이름을 입력하세요.' });
+      return;
+    }
+    const fk = Object.keys(store.accounts).find((k) => store.accounts[k].playerId === arPid);
+    if (fk) {
+      const nk = arName.toLowerCase();
+      if (nk !== fk && store.accounts[nk]) { res.json({ ok: false, error: '이미 사용 중인 이름입니다.' }); return; }
+      const acc = store.accounts[fk];
+      delete store.accounts[fk];
+      acc.username = arName;
+      store.accounts[nk] = acc;
+    }
+    if (store.players[arPid]) store.players[arPid].nickname = arName;
+    await persistRankings();
+    res.json({ ok: true, targetPlayerId: arPid, newName: arName });
     return;
   }
 

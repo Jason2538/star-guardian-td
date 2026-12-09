@@ -1,8 +1,10 @@
 /**
- * 별(Star) 수호자 3D 타워 디펜스 — Google Apps Script 백엔드 (v3)
- * - 회원가입/로그인 (이름 + 4자리 숫자 비밀번호, 관리자 확인 가능)
- * - 실제 접속자 전용 실시간 랭킹 & 관리자 선물 지급
- * - 실시간 전투 관전(Spectate) 텔레메트리 & 관리자 전장 보스/이벤트 소환 명령
+ * 별(Star) 수호자 3D 타워 디펜스 — Google Apps Script 백엔드 (v4)
+ * - 회원가입/로그인 (이름 + 4자리 비밀번호, 가입 즉시 랭킹 이름 확정)
+ * - 미로그인 구버전 '별수호자' 유령 동기화 원천 차단
+ * - 계정별 클라우드 세이브 자동 백업/복원 (코드 수정/기기 변경 시에도 기록 영구 보존!)
+ * - 플레이어 이름 변경(auth_rename, 100보석) & 관리자 무료 이름 변경(admin_rename)
+ * - 관리자 실시간 관전(admin_spectate) & 전장 보스/이벤트 소환(admin_spawn) & 선물 지급(admin_gift)
  */
 
 const STORE_KEY = 'STAR_GUARDIAN_RANKINGS_V1';
@@ -80,14 +82,43 @@ function saveJsonProp(key, obj) {
 
 function savePlayers(players) {
   var str = JSON.stringify(players);
-  if (str.length > 420000) {
+  if (str.length > 400000) {
     var arr = Object.keys(players).map(function(k) { return players[k]; });
     arr.sort(function(a, b) { return (b.bestScore || 0) - (a.bestScore || 0) || (b.lastSeen || 0) - (a.lastSeen || 0); });
     var trimmed = {};
-    for (var i = 0; i < Math.min(arr.length, 1000); i++) trimmed[arr[i].playerId] = arr[i];
+    for (var i = 0; i < Math.min(arr.length, 900); i++) trimmed[arr[i].playerId] = arr[i];
     str = JSON.stringify(trimmed);
   }
   PropertiesService.getScriptProperties().setProperty(STORE_KEY, str);
+}
+
+function findAccountByPlayerId(accs, pid) {
+  var keys = Object.keys(accs);
+  for (var i = 0; i < keys.length; i++) {
+    if (accs[keys[i]] && accs[keys[i]].playerId === pid) {
+      return { key: keys[i], acc: accs[keys[i]] };
+    }
+  }
+  return null;
+}
+
+function saveCloudBackup(pid, cloudSave) {
+  if (!cloudSave || typeof cloudSave !== 'object') return;
+  try {
+    var str = JSON.stringify(cloudSave);
+    if (str.length <= 8500) {
+      PropertiesService.getScriptProperties().setProperty('CSAVE_' + pid, str);
+    }
+  } catch (e) {}
+}
+
+function loadCloudBackup(pid) {
+  try {
+    var raw = PropertiesService.getScriptProperties().getProperty('CSAVE_' + pid);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 function sortEntries(entries, sort) {
@@ -147,14 +178,27 @@ function doGet(e) {
   var action = String(params.action || 'rankings');
   var now = Date.now();
   var players = loadJsonProp(STORE_KEY, {});
-  var entries = Object.keys(players).map(function(k) { return players[k]; });
+  var accs = loadJsonProp(ACCOUNTS_KEY, {});
+  var entries = Object.keys(players)
+    .map(function(k) { return players[k]; })
+    // 구버전 미로그인 '별수호자'(PIN 미등록) 유령 기록 표시 제외
+    .filter(function(p) {
+      if (p.nickname === '별수호자' && (!p.pin4 || p.pin4 === '----')) return false;
+      return true;
+    })
+    .map(function(p) {
+      var found = findAccountByPlayerId(accs, p.playerId);
+      if (found && found.acc.username) p.nickname = found.acc.username;
+      return p;
+    });
+
   var activeCount = entries.filter(function(p) { return (now - (p.lastSeen || 0)) <= ACTIVE_WINDOW_MS; }).length;
   var notice = PropertiesService.getScriptProperties().getProperty(NOTICE_KEY) || '';
 
   if (action === 'health') {
     return jsonOut({
       ok: true,
-      service: 'star-guardian-td-gas-v3',
+      service: 'star-guardian-td-gas-v4',
       serverTime: now,
       totalPlayers: entries.length,
       activePlayers: activeCount,
@@ -206,11 +250,12 @@ function doPost(e) {
     var action = String(body.action || 'sync');
     var now = Date.now();
 
-    // ------------------ 회원가입 / 로그인 (이름 + 4자리 비밀번호) ------------------
+    // ------------------ 회원가입 / 로그인 / 이름 변경 ------------------
     if (action === 'auth_register') {
       var uname = sanitizeText(body.username, 18, '');
       var pin4 = String(body.pin4 || '').trim();
       if (uname.length < 2) return jsonOut({ ok: false, error: '이름은 2~18자로 입력해 주세요.' });
+      if (uname === '별수호자') return jsonOut({ ok: false, error: '"별수호자"는 기본 이름입니다. 나만의 고유 이름을 입력해 주세요.' });
       if (!PIN4_RE.test(pin4)) return jsonOut({ ok: false, error: '비밀번호는 숫자 4자리(0000~9999)여야 합니다.' });
 
       var accs = loadJsonProp(ACCOUNTS_KEY, {});
@@ -221,15 +266,23 @@ function doPost(e) {
         ? body.playerId
         : ('sg_' + Math.random().toString(36).slice(2, 10) + now.toString(36).slice(-5));
 
-      accs[key] = {
-        username: uname,
-        pin4: pin4,
-        playerId: newPid,
-        createdAt: now,
-        lastLoginAt: now,
-      };
+      accs[key] = { username: uname, pin4: pin4, playerId: newPid, createdAt: now, lastLoginAt: now };
       saveJsonProp(ACCOUNTS_KEY, accs);
-      return jsonOut({ ok: true, username: uname, pin4: pin4, playerId: newPid });
+
+      // 가입 즉시 랭킹 테이블에도 정확한 이름으로 등록
+      var pReg = loadJsonProp(STORE_KEY, {});
+      var prevR = pReg[newPid] || {};
+      pReg[newPid] = {
+        playerId: newPid, nickname: uname, pin4: pin4, title: prevR.title || '',
+        bestScore: prevR.bestScore || 0, bestEndless: prevR.bestEndless || 0,
+        storyCleared: prevR.storyCleared || 0, ultraClears: prevR.ultraClears || 0,
+        secretCount: prevR.secretCount || 0, mysteryCount: prevR.mysteryCount || 0,
+        totalPower: prevR.totalPower || 0, deck: prevR.deck || [],
+        inBattle: false, lastSeen: now, updatedAt: now,
+      };
+      savePlayers(pReg);
+
+      return jsonOut({ ok: true, username: uname, pin4: pin4, playerId: newPid, cloudSave: null });
     }
 
     if (action === 'auth_login') {
@@ -239,14 +292,56 @@ function doPost(e) {
         return jsonOut({ ok: false, error: '이름과 4자리 숫자 비밀번호를 정확히 입력해 주세요.' });
       }
       var accs2 = loadJsonProp(ACCOUNTS_KEY, {});
-      var lkey = lname.toLowerCase();
-      var rec = accs2[lkey];
+      var rec = accs2[lname.toLowerCase()];
       if (!rec) return jsonOut({ ok: false, error: '존재하지 않는 이름입니다. 아래 [회원가입]을 이용해 주세요.' });
       if (rec.pin4 !== lpin) return jsonOut({ ok: false, error: '4자리 비밀번호가 일치하지 않습니다.' });
 
       rec.lastLoginAt = now;
       saveJsonProp(ACCOUNTS_KEY, accs2);
-      return jsonOut({ ok: true, username: rec.username, pin4: rec.pin4, playerId: rec.playerId });
+
+      // 로그인 즉시 랭킹 닉네임도 계정 이름으로 확정 동기화
+      var pLog = loadJsonProp(STORE_KEY, {});
+      if (pLog[rec.playerId]) {
+        pLog[rec.playerId].nickname = rec.username;
+        pLog[rec.playerId].pin4 = rec.pin4;
+        pLog[rec.playerId].lastSeen = now;
+        savePlayers(pLog);
+      }
+
+      return jsonOut({
+        ok: true,
+        username: rec.username,
+        pin4: rec.pin4,
+        playerId: rec.playerId,
+        cloudSave: loadCloudBackup(rec.playerId),
+      });
+    }
+
+    if (action === 'auth_rename') {
+      var rPid = String(body.playerId || '').trim();
+      var rPin = String(body.pin4 || '').trim();
+      var newName = sanitizeText(body.newName, 18, '');
+      if (!PLAYER_ID_RE.test(rPid) || !PIN4_RE.test(rPin)) return jsonOut({ ok: false, error: '인증 정보가 올바르지 않습니다.' });
+      if (newName.length < 2 || newName === '별수호자') return jsonOut({ ok: false, error: '새 이름은 2~18자의 고유 이름이어야 합니다.' });
+
+      var accsR = loadJsonProp(ACCOUNTS_KEY, {});
+      var foundR = findAccountByPlayerId(accsR, rPid);
+      if (!foundR || foundR.acc.pin4 !== rPin) return jsonOut({ ok: false, error: '계정 인증에 실패했습니다.' });
+      var newKey = newName.toLowerCase();
+      if (newKey !== foundR.key && accsR[newKey]) return jsonOut({ ok: false, error: '이미 다른 플레이어가 사용 중인 이름입니다.' });
+
+      delete accsR[foundR.key];
+      foundR.acc.username = newName;
+      accsR[newKey] = foundR.acc;
+      saveJsonProp(ACCOUNTS_KEY, accsR);
+
+      var pRen = loadJsonProp(STORE_KEY, {});
+      if (pRen[rPid]) {
+        pRen[rPid].nickname = newName;
+        pRen[rPid].updatedAt = now;
+        savePlayers(pRen);
+      }
+      return jsonOut({ ok: true, username: newName });
     }
 
     // ------------------ 관리자 전용 액션 ------------------
@@ -259,6 +354,29 @@ function doPost(e) {
         return jsonOut({ ok: true, notice: PropertiesService.getScriptProperties().getProperty(NOTICE_KEY) || '' });
       }
 
+      if (action === 'admin_rename') {
+        var arPid = String(body.targetPlayerId || '').trim();
+        var arName = sanitizeText(body.newName, 18, '');
+        if (!PLAYER_ID_RE.test(arPid) || arName.length < 2) return jsonOut({ ok: false, error: '올바른 대상과 새 이름(2~18자)을 입력하세요.' });
+        var accsA = loadJsonProp(ACCOUNTS_KEY, {});
+        var fA = findAccountByPlayerId(accsA, arPid);
+        if (fA) {
+          var nk = arName.toLowerCase();
+          if (nk !== fA.key && accsA[nk]) return jsonOut({ ok: false, error: '이미 사용 중인 이름입니다.' });
+          delete accsA[fA.key];
+          fA.acc.username = arName;
+          accsA[nk] = fA.acc;
+          saveJsonProp(ACCOUNTS_KEY, accsA);
+        }
+        var pAr = loadJsonProp(STORE_KEY, {});
+        if (pAr[arPid]) {
+          pAr[arPid].nickname = arName;
+          pAr[arPid].updatedAt = now;
+          savePlayers(pAr);
+        }
+        return jsonOut({ ok: true, targetPlayerId: arPid, newName: arName });
+      }
+
       if (action === 'admin_list') {
         var allP = loadJsonProp(STORE_KEY, {});
         var allA = loadJsonProp(ACCOUNTS_KEY, {});
@@ -268,27 +386,30 @@ function doPost(e) {
           pinByPid[allA[k].playerId] = { username: allA[k].username, pin4: allA[k].pin4 };
         });
 
-        var list = Object.keys(allP).map(function(k) {
-          var p = allP[k];
-          var accInfo = pinByPid[p.playerId] || null;
-          var isOn = (now - (p.lastSeen || 0)) <= ACTIVE_WINDOW_MS;
-          return {
-            playerId: p.playerId,
-            nickname: p.nickname,
-            pin4: accInfo ? accInfo.pin4 : (p.pin4 || '----'),
-            bestScore: p.bestScore || 0,
-            bestEndless: p.bestEndless || 0,
-            storyCleared: p.storyCleared || 0,
-            ultraClears: p.ultraClears || 0,
-            secretCount: p.secretCount || 0,
-            mysteryCount: p.mysteryCount || 0,
-            deck: p.deck || [],
-            online: isOn,
-            inBattle: Boolean(isOn && p.inBattle),
-            lastSeen: p.lastSeen || 0,
-            pendingGiftCount: Array.isArray(giftsMap[p.playerId]) ? giftsMap[p.playerId].length : 0,
-          };
-        });
+        var list = Object.keys(allP)
+          .map(function(k) {
+            var p = allP[k];
+            var accInfo = pinByPid[p.playerId] || null;
+            var isOn = (now - (p.lastSeen || 0)) <= ACTIVE_WINDOW_MS;
+            return {
+              playerId: p.playerId,
+              nickname: accInfo ? accInfo.username : p.nickname,
+              pin4: accInfo ? accInfo.pin4 : (p.pin4 || '----'),
+              bestScore: p.bestScore || 0,
+              bestEndless: p.bestEndless || 0,
+              storyCleared: p.storyCleared || 0,
+              ultraClears: p.ultraClears || 0,
+              secretCount: p.secretCount || 0,
+              mysteryCount: p.mysteryCount || 0,
+              deck: p.deck || [],
+              online: isOn,
+              inBattle: Boolean(isOn && p.inBattle),
+              lastSeen: p.lastSeen || 0,
+              pendingGiftCount: Array.isArray(giftsMap[p.playerId]) ? giftsMap[p.playerId].length : 0,
+            };
+          })
+          .filter(function(p) { return !(p.nickname === '별수호자' && p.pin4 === '----'); });
+
         list.sort(function(a, b) {
           return (b.inBattle ? 1 : 0) - (a.inBattle ? 1 : 0) || (b.online ? 1 : 0) - (a.online ? 1 : 0) || b.lastSeen - a.lastSeen;
         });
@@ -352,13 +473,11 @@ function doPost(e) {
         var countSent = 0;
         if (targetId === 'ALL') {
           var pAll = loadJsonProp(STORE_KEY, {});
-          var ids = Object.keys(pAll);
-          for (var i = 0; i < ids.length; i++) {
-            var id = ids[i];
+          Object.keys(pAll).forEach(function(id) {
             if (!Array.isArray(gMap[id])) gMap[id] = [];
             gMap[id].push(gift);
             countSent++;
-          }
+          });
         } else {
           if (!PLAYER_ID_RE.test(targetId)) return jsonOut({ ok: false, error: '잘못된 대상 playerId입니다.' });
           if (!Array.isArray(gMap[targetId])) gMap[targetId] = [];
@@ -397,34 +516,47 @@ function doPost(e) {
       return jsonOut({ ok: false, error: 'Unknown admin action' });
     }
 
-    // ------------------ 일반 플레이어 실시간 랭킹/전투 동기화 + 선물/명령 수령 ------------------
+    // ------------------ 일반 플레이어 실시간 랭킹/전투/클라우드 세이브 동기화 ------------------
     var playerId = typeof body.playerId === 'string' ? body.playerId.trim() : '';
     if (!PLAYER_ID_RE.test(playerId)) return jsonOut({ ok: false, error: 'Invalid playerId format' });
+
+    var accsS = loadJsonProp(ACCOUNTS_KEY, {});
+    var foundAcc = findAccountByPlayerId(accsS, playerId);
+    var incomingPin = PIN4_RE.test(String(body.pin4 || '')) ? String(body.pin4) : '';
+    var incomingNick = sanitizeText(body.nickname, 18, '');
+
+    // 미로그인 구버전 유령 '별수호자' 동기화는 저장하지 않고 무시!
+    if (!foundAcc && !incomingPin && (!incomingNick || incomingNick === '별수호자')) {
+      return jsonOut({ ok: true, ignoredGuest: true });
+    }
+
+    var resolvedNick = foundAcc ? foundAcc.acc.username : (incomingNick || '별수호자');
+    var resolvedPin = foundAcc ? foundAcc.acc.pin4 : (incomingPin || '----');
 
     var players = loadJsonProp(STORE_KEY, {});
     var prev = players[playerId] || {};
     var deck = sanitizeDeck(body.deck);
     var liveSnap = sanitizeLiveBattle(body.liveBattle, now);
 
-    // 실시간 관전 스냅샷은 고속 CacheService(120초 TTL)에 저장
     var cache2 = CacheService.getScriptCache();
-    if (liveSnap) {
-      cache2.put('LIVE_B_' + playerId, JSON.stringify(liveSnap), 120);
-    } else if (body.liveBattle === null) {
-      cache2.remove('LIVE_B_' + playerId);
+    if (liveSnap) cache2.put('LIVE_B_' + playerId, JSON.stringify(liveSnap), 120);
+    else if (body.liveBattle === null) cache2.remove('LIVE_B_' + playerId);
+
+    if (body.cloudSave && typeof body.cloudSave === 'object') {
+      saveCloudBackup(playerId, body.cloudSave);
     }
 
     var nextEntry = {
       playerId: playerId,
-      nickname: sanitizeText(body.nickname, 18, '별수호자'),
-      pin4: PIN4_RE.test(String(body.pin4 || '')) ? String(body.pin4) : (prev.pin4 || '----'),
+      nickname: resolvedNick,
+      pin4: resolvedPin,
       title: sanitizeText(body.title, 20, prev.title || ''),
       bestScore: Math.max(prev.bestScore || 0, clampInt(body.bestScore, 0, 999999999)),
       bestEndless: Math.max(prev.bestEndless || 0, clampInt(body.bestEndless, 0, 9999)),
-      storyCleared: Math.max(prev.storyCleared || 0, clampInt(body.storyCleared, 0, 24)),
+      storyCleared: Math.max(prev.storyCleared || 0, clampInt(body.storyCleared, 0, 100)),
       ultraClears: Math.max(prev.ultraClears || 0, clampInt(body.ultraClears, 0, 9999)),
-      secretCount: Math.max(prev.secretCount || 0, clampInt(body.secretCount, 0, 60)),
-      mysteryCount: Math.max(prev.mysteryCount || 0, clampInt(body.mysteryCount, 0, 20)),
+      secretCount: Math.max(prev.secretCount || 0, clampInt(body.secretCount, 0, 100)),
+      mysteryCount: Math.max(prev.mysteryCount || 0, clampInt(body.mysteryCount, 0, 30)),
       totalPower: Math.max(prev.totalPower || 0, clampInt(body.totalPower, 0, 999999999)),
       deck: deck.length > 0 ? deck : (prev.deck || []),
       inBattle: Boolean(liveSnap),
@@ -435,7 +567,6 @@ function doPost(e) {
     players[playerId] = nextEntry;
     savePlayers(players);
 
-    // 대기 중인 관리자 선물 & 실시간 전장 명령 전달 후 비우기
     var pendingGifts = [];
     var allGifts = loadJsonProp(GIFTS_KEY, {});
     if (Array.isArray(allGifts[playerId]) && allGifts[playerId].length > 0) {
@@ -452,7 +583,9 @@ function doPost(e) {
       saveJsonProp(LIVE_CMDS_KEY, allCmds);
     }
 
-    var entries = Object.keys(players).map(function(k) { return players[k]; });
+    var entries = Object.keys(players)
+      .map(function(k) { return players[k]; })
+      .filter(function(p) { return !(p.nickname === '별수호자' && (!p.pin4 || p.pin4 === '----')); });
     var activeCount = entries.filter(function(p) { return (now - (p.lastSeen || 0)) <= ACTIVE_WINDOW_MS; }).length;
     var sorted = sortEntries(entries, 'score');
     var myRank = 1;
