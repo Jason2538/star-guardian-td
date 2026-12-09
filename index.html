@@ -4870,9 +4870,11 @@ function renderGachaTab() {
     return `<span style="padding:3px 8px; border-radius:8px; border:1.5px solid ${r.color}; background:rgba(9,14,26,0.8); color:${r.color}; font-size:11.5px; font-weight:800;">${r.name} ${eff}%</span>`;
   }).join('');
 
+  const allPlan = calcGachaAllPlan(playerData.gems);
   const resultsHtml = lastGachaResults.length > 0
     ? `<div class="panel" style="margin-top:12px;">
-         <div class="rbx-ribbon purple"><span>✨ 최근 소환 결과 (${lastGachaResults.length}명)</span><span>상위 등급 우선 정렬</span></div>
+         <div class="rbx-ribbon purple"><span>✨ 최근 소환 결과 (총 ${lastGachaTotalCount.toLocaleString()}명${lastGachaTotalCount > lastGachaResults.length ? ` · 상위 ${lastGachaResults.length}명 표시` : ''})</span><span>상위 등급 우선 정렬</span></div>
+         ${lastGachaSummaryHtml ? `<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;">${lastGachaSummaryHtml}</div>` : ''}
          <div class="grid-auto">
            ${lastGachaResults.map((res, idx) => {
              const h = HERO_MAP[res.heroId];
@@ -4908,6 +4910,9 @@ function renderGachaTab() {
         <button class="rbx-btn lg cyan" onclick="doGacha(1)">🌟 1회 소환 (50💎)</button>
         <button class="rbx-btn lg gold" onclick="doGacha(10)">✨ 10회 소환 (450💎)</button>
         <button class="rbx-btn lg purple" onclick="doGacha(50)">🌌 50회 초고속 소환 (2,100💎)</button>
+        <button class="rbx-btn lg red" ${allPlan.totalPulls > 0 ? '' : 'disabled'} onclick="openGachaAllConfirm()">
+          💥 보유 보석 올인 소환 (${allPlan.totalPulls.toLocaleString()}회 · ${allPlan.totalCost.toLocaleString()}💎)
+        </button>
       </div>
     </div>
     ${resultsHtml}
@@ -4954,9 +4959,52 @@ function grantHeroToPlayer(heroId) {
   return { heroId, isNew };
 }
 
-function doGacha(count) {
-  const cost = count === 1 ? GAME_CONFIG.gachaSingleCost : (count === 10 ? GAME_CONFIG.gachaTenCost : GAME_CONFIG.gachaFiftyCost);
-  if (playerData.gems < cost) {
+let lastGachaTotalCount = 0;
+let lastGachaSummaryHtml = '';
+
+function calcGachaAllPlan(gems) {
+  let rem = Math.max(0, Math.floor(gems));
+  const maxPullsCap = 5000;
+  let c50 = Math.min(Math.floor(maxPullsCap / 50), Math.floor(rem / GAME_CONFIG.gachaFiftyCost));
+  rem -= c50 * GAME_CONFIG.gachaFiftyCost;
+  let leftCap = maxPullsCap - c50 * 50;
+  let c10 = Math.min(Math.floor(leftCap / 10), Math.floor(rem / GAME_CONFIG.gachaTenCost));
+  rem -= c10 * GAME_CONFIG.gachaTenCost;
+  leftCap -= c10 * 10;
+  let c1 = Math.min(leftCap, Math.floor(rem / GAME_CONFIG.gachaSingleCost));
+  rem -= c1 * GAME_CONFIG.gachaSingleCost;
+  const totalPulls = c50 * 50 + c10 * 10 + c1;
+  const totalCost = c50 * GAME_CONFIG.gachaFiftyCost + c10 * GAME_CONFIG.gachaTenCost + c1 * GAME_CONFIG.gachaSingleCost;
+  return { c50, c10, c1, totalPulls, totalCost, remainGems: Math.max(0, gems - totalCost) };
+}
+
+function openGachaAllConfirm() {
+  const plan = calcGachaAllPlan(playerData.gems);
+  if (plan.totalPulls <= 0) {
+    showToast('소환할 보석(최소 50💎)이 부족합니다!', 'warn');
+    return;
+  }
+  const parts = [];
+  if (plan.c50 > 0) parts.push(`50회 묶음 ×${plan.c50}`);
+  if (plan.c10 > 0) parts.push(`10회 묶음 ×${plan.c10}`);
+  if (plan.c1 > 0) parts.push(`1회 ×${plan.c1}`);
+  openModal(`
+    <div class="rbx-ribbon red"><span>💥 보유 보석 올인 소환 확인</span><button class="rbx-btn sm dark" onclick="closeModal()">✕</button></div>
+    <p style="font-size:13px; color:#e2e8f0; margin:8px 0;">
+      가장 효율적인 할인 묶음으로 자동 계산해 한 번에 모두 소환합니다!
+    </p>
+    <div class="insp-stat-row"><span>묶음 구성</span><span style="color:#7dd3fc;">${parts.join(' + ')}</span></div>
+    <div class="insp-stat-row"><span>총 소환 횟수</span><span style="color:#fde047;">${plan.totalPulls.toLocaleString()}회</span></div>
+    <div class="insp-stat-row"><span>사용 보석 / 잔여 보석</span><span>${plan.totalCost.toLocaleString()}💎 / ${plan.remainGems.toLocaleString()}💎</span></div>
+    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+      <button class="rbx-btn dark" onclick="closeModal()">취소</button>
+      <button class="rbx-btn red" onclick="closeModal(); executeGachaBatch(${plan.totalPulls}, ${plan.totalCost});">💥 ${plan.totalPulls.toLocaleString()}회 올인 소환!</button>
+    </div>
+  `);
+}
+
+function executeGachaBatch(count, cost) {
+  if (count <= 0 || playerData.gems < cost) {
     showToast(`보석이 부족합니다! (필요: ${cost.toLocaleString()}💎)`, 'warn');
     return;
   }
@@ -4964,17 +5012,28 @@ function doGacha(count) {
   addWeeklyProgress('pulls', count);
 
   const results = [];
-  for (let i = 0; i < count; i++) results.push(rollOneGachaHero());
+  const countsByRarity = {};
+  for (let i = 0; i < count; i++) {
+    const res = rollOneGachaHero();
+    results.push(res);
+    const rid = HERO_MAP[res.heroId].rarity;
+    countsByRarity[rid] = (countsByRarity[rid] || 0) + 1;
+  }
 
-  // 상위 등급 우선 정렬
+  // 상위 등급 우선 정렬 + 대량 소환 시 상위 60장 카드만 렌더링(렉 방지)
   results.sort((a, b) => RARITIES[HERO_MAP[b.heroId].rarity].order - RARITIES[HERO_MAP[a.heroId].rarity].order);
-  lastGachaResults = results;
+  lastGachaTotalCount = results.length;
+  lastGachaResults = results.slice(0, 60);
+  lastGachaSummaryHtml = [...RARITY_ORDER].reverse()
+    .filter((rid) => countsByRarity[rid] > 0)
+    .map((rid) => `<span style="padding:3px 9px; border-radius:8px; background:rgba(9,14,26,0.85); border:1.5px solid ${RARITIES[rid].color}; color:${RARITIES[rid].color}; font-size:11.5px; font-weight:900;">${RARITIES[rid].name} ×${countsByRarity[rid].toLocaleString()}</span>`)
+    .join('');
 
   const bestHero = HERO_MAP[results[0].heroId];
   const bestOrder = RARITIES[bestHero.rarity].order;
   if (bestOrder >= RARITIES.legend.order) {
     SFX.legend();
-    showUltraReveal(bestHero.id, '별빛 소환 대성공!');
+    showUltraReveal(bestHero.id, count > 50 ? `💥 ${count.toLocaleString()}회 올인 소환 대성공!` : '별빛 소환 대성공!');
     if (bestOrder >= RARITIES.secret.order) syncRankingToServer(true);
   } else {
     SFX.gacha();
@@ -4982,6 +5041,11 @@ function doGacha(count) {
 
   saveGame();
   renderLobbyTab();
+}
+
+function doGacha(count) {
+  const cost = count === 1 ? GAME_CONFIG.gachaSingleCost : (count === 10 ? GAME_CONFIG.gachaTenCost : GAME_CONFIG.gachaFiftyCost);
+  executeGachaBatch(count, cost);
 }
 
 function showUltraReveal(heroId, subtitle = '초희귀 별 영웅 획득!') {
