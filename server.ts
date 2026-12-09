@@ -37,12 +37,29 @@ interface RankingEntry {
   updatedAt: number;
 }
 
+interface AdminGift {
+  id: string;
+  gems: number;
+  shards: number;
+  cores: number;
+  crystals: number;
+  heroId: string;
+  luckMult: number;
+  luckMinutes: number;
+  unlockSlot6: boolean;
+  message: string;
+  sentAt: number;
+}
+
 interface RankingsStore {
   version: number;
   players: Record<string, RankingEntry>;
+  gifts: Record<string, AdminGift[]>;
+  notice: string;
 }
 
-let store: RankingsStore = { version: 1, players: {} };
+const ADMIN_PIN = process.env.ADMIN_PIN || 'star2026';
+let store: RankingsStore = { version: 2, players: {}, gifts: {}, notice: '' };
 let saveInFlight: Promise<void> = Promise.resolve();
 
 // ---------------------------------------------------------------------------
@@ -121,14 +138,19 @@ async function loadRankings(): Promise<void> {
     const raw = await fs.readFile(RANKINGS_FILE, 'utf8');
     const parsed = JSON.parse(raw) as Partial<RankingsStore>;
     if (parsed && typeof parsed.players === 'object' && parsed.players !== null) {
-      store = { version: 1, players: parsed.players };
+      store = {
+        version: 2,
+        players: parsed.players,
+        gifts: (parsed.gifts && typeof parsed.gifts === 'object') ? parsed.gifts : {},
+        notice: typeof parsed.notice === 'string' ? parsed.notice : '',
+      };
     }
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code !== 'ENOENT') {
       console.warn('[Rankings] Failed to load rankings.json, starting fresh:', err);
     }
-    store = { version: 1, players: {} };
+    store = { version: 2, players: {}, gifts: {}, notice: '' };
   }
 }
 
@@ -242,9 +264,9 @@ app.post('/api/rankings/sync', rateLimitMiddleware, async (req: Request, res: Re
   const nickname = sanitizeNickname(body.nickname);
   const incomingScore = clampInt(body.bestScore, 0, 999_999_999);
   const incomingEndless = clampInt(body.bestEndless, 0, 9999);
-  const incomingStory = clampInt(body.storyCleared, 0, 14);
+  const incomingStory = clampInt(body.storyCleared, 0, 24);
   const incomingUltra = clampInt(body.ultraClears, 0, 9999);
-  const incomingSecret = clampInt(body.secretCount, 0, 50);
+  const incomingSecret = clampInt(body.secretCount, 0, 60);
   const incomingMystery = clampInt(body.mysteryCount, 0, 20);
   const incomingPower = clampInt(body.totalPower, 0, 999_999_999);
   const deck = sanitizeDeck(body.deck);
@@ -266,6 +288,12 @@ app.post('/api/rankings/sync', rateLimitMiddleware, async (req: Request, res: Re
   };
 
   store.players[playerId] = nextEntry;
+
+  const pendingGifts = Array.isArray(store.gifts[playerId]) ? store.gifts[playerId] : [];
+  if (pendingGifts.length > 0) {
+    delete store.gifts[playerId];
+  }
+
   await persistRankings();
 
   const entries = Object.values(store.players);
@@ -281,8 +309,106 @@ app.post('/api/rankings/sync', rateLimitMiddleware, async (req: Request, res: Re
     myRank,
     activeCount,
     totalCount: entries.length,
+    notice: store.notice || '',
+    pendingGifts,
     player: nextEntry,
   });
+});
+
+// 관리자 API (접속자/과거 접속자 관리 · 보상 지급 · 삭제 · 공지)
+app.post('/api/admin', rateLimitMiddleware, async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  if (typeof body.adminPin !== 'string' || body.adminPin !== ADMIN_PIN) {
+    res.status(403).json({ ok: false, error: '관리자 비밀번호가 올바르지 않습니다.' });
+    return;
+  }
+  const action = String(body.action || '');
+  const now = Date.now();
+
+  if (action === 'admin_verify') {
+    res.json({ ok: true, notice: store.notice || '' });
+    return;
+  }
+
+  if (action === 'admin_list') {
+    const players = Object.values(store.players)
+      .map((p) => ({
+        ...p,
+        online: now - p.lastSeen <= ACTIVE_WINDOW_MS,
+        pendingGiftCount: Array.isArray(store.gifts[p.playerId]) ? store.gifts[p.playerId].length : 0,
+      }))
+      .sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0) || b.lastSeen - a.lastSeen);
+    res.json({ ok: true, serverTime: now, players, notice: store.notice || '' });
+    return;
+  }
+
+  if (action === 'admin_gift') {
+    const targetId = String(body.targetPlayerId || '').trim();
+    const gift: AdminGift = {
+      id: `g_${now}_${Math.floor(Math.random() * 9999)}`,
+      gems: clampInt(body.gems, 0, 10_000_000),
+      shards: clampInt(body.shards, 0, 100_000),
+      cores: clampInt(body.cores, 0, 100_000),
+      crystals: clampInt(body.crystals, 0, 100_000),
+      heroId: typeof body.heroId === 'string' && HERO_ID_RE.test(body.heroId) ? body.heroId : '',
+      luckMult: clampInt(body.luckMult, 0, 10),
+      luckMinutes: clampInt(body.luckMinutes, 0, 1440),
+      unlockSlot6: Boolean(body.unlockSlot6),
+      message: sanitizeNickname(body.message || '관리자 특별 선물'),
+      sentAt: now,
+    };
+    let count = 0;
+    if (targetId === 'ALL') {
+      for (const id of Object.keys(store.players)) {
+        if (!Array.isArray(store.gifts[id])) store.gifts[id] = [];
+        store.gifts[id].push(gift);
+        count++;
+      }
+    } else if (PLAYER_ID_RE.test(targetId)) {
+      if (!Array.isArray(store.gifts[targetId])) store.gifts[targetId] = [];
+      store.gifts[targetId].push(gift);
+      count = 1;
+    } else {
+      res.status(400).json({ ok: false, error: '잘못된 대상 playerId입니다.' });
+      return;
+    }
+    await persistRankings();
+    res.json({ ok: true, deliveredCount: count, gift });
+    return;
+  }
+
+  if (action === 'admin_delete') {
+    const delId = String(body.targetPlayerId || '').trim();
+    if (delId === 'ALL_OFFLINE') {
+      let removed = 0;
+      for (const [k, p] of Object.entries(store.players)) {
+        if (now - p.lastSeen > ACTIVE_WINDOW_MS) {
+          delete store.players[k];
+          removed++;
+        }
+      }
+      await persistRankings();
+      res.json({ ok: true, removed });
+      return;
+    }
+    if (store.players[delId]) {
+      delete store.players[delId];
+      await persistRankings();
+      res.json({ ok: true, removed: 1 });
+      return;
+    }
+    res.status(404).json({ ok: false, error: '해당 플레이어를 찾을 수 없습니다.' });
+    return;
+  }
+
+  if (action === 'admin_notice') {
+    store.notice = typeof body.notice === 'string' ? body.notice.replace(/<[^>]*>/g, '').trim().slice(0, 120) : '';
+    await persistRankings();
+    res.json({ ok: true, notice: store.notice });
+    return;
+  }
+
+  res.status(400).json({ ok: false, error: 'Unknown admin action' });
 });
 
 // 정적 index.html 서빙 (민감한 파일 차단)
