@@ -3848,7 +3848,8 @@ function stepBattle(dt) {
     const cosY = Math.cos(cam.yaw), sinY = Math.sin(cam.yaw);
     const wxDir = ix * cosY + iz * sinY;
     const wzDir = -ix * sinY + iz * cosY;
-    const spd = (3.4 + (c.level - 1) * 0.12) * (c.dashTimer > 0 ? 1.55 : 1.0);
+    // 지휘관 이동속도만 레벨당 완만하게 조금씩 상승 (최대 +1.6 캡)
+    const spd = (3.2 + Math.min(1.6, (c.level - 1) * 0.035)) * (c.dashTimer > 0 ? 1.45 : 1.0);
     c.wx = Math.max(0.35, Math.min(b.layout.gw - 0.35, c.wx + wxDir * spd * simDt));
     c.wz = Math.max(0.35, Math.min(b.layout.gh - 0.35, c.wz + wzDir * spd * simDt));
     if (Math.abs(ix) > 0.1) c.facing = ix > 0 ? 1 : -1;
