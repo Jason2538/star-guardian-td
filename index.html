@@ -451,6 +451,43 @@ input, textarea, select { user-select: text; font-family: inherit; }
   background: #0b1122; display: block; margin: 0 auto 10px;
 }
 
+/* 관리자 플레이어 관리 카드 (깔끔한 3단 레이아웃) */
+.adm-player-card {
+  padding: 10px 12px; border-radius: 12px; background: rgba(20, 30, 56, 0.94);
+  border: 2px solid #1e293b; margin-bottom: 8px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.adm-player-card.online { border-color: rgba(34, 197, 94, 0.55); }
+.adm-player-card.battle { border-color: rgba(239, 68, 68, 0.72); }
+.adm-p-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.adm-p-name-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.adm-status-pill {
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 900;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.adm-status-pill.on { background: rgba(22, 163, 74, 0.22); color: #4ade80; border: 1.5px solid #22c55e; }
+.adm-status-pill.off { background: rgba(71, 85, 105, 0.35); color: #94a3b8; border: 1.5px solid #475569; }
+.adm-status-pill.bat { background: rgba(220, 38, 38, 0.28); color: #fca5a5; border: 1.5px solid #ef4444; }
+.adm-pin-badge {
+  padding: 2px 9px; border-radius: 8px; background: rgba(15, 23, 42, 0.9);
+  border: 1.5px solid #38bdf8; color: #7dd3fc; font-size: 11.5px; font-weight: 900; letter-spacing: 0.5px;
+}
+.adm-p-stats {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+}
+.adm-stat-chip {
+  padding: 5px 6px; border-radius: 8px; background: rgba(9, 14, 26, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18); text-align: center;
+  font-size: 11.5px; font-weight: 800; color: #e2e8f0; white-space: nowrap;
+}
+.adm-p-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding-top: 4px; border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+.adm-p-id { font-size: 10.5px; color: #64748b; font-family: monospace; }
+
 /* 화면 전환 커튼 */
 #screenTransitionOverlay {
   position: fixed; inset: 0; z-index: 900; pointer-events: none; opacity: 0;
@@ -1222,6 +1259,10 @@ function deepMergeSave(raw) {
   if (!/^[a-zA-Z0-9_-]{6,48}$/.test(out.playerId || '')) {
     out.playerId = def.playerId;
   }
+  // 로그인된 계정이 있으면 항상 계정 이름을 닉네임으로 동기화
+  if (out.auth && out.auth.loggedIn && out.auth.username) {
+    out.nickname = out.auth.username;
+  }
   out.deckSlots = Math.max(GAME_CONFIG.baseDeckSlots, Math.min(GAME_CONFIG.maxDeckSlots, Number(out.deckSlots) || 5));
 
   const srcOwned = (raw.owned && typeof raw.owned === 'object') ? raw.owned : def.owned;
@@ -1564,11 +1605,16 @@ function buildLiveBattleSnapshot() {
 }
 
 async function syncRankingToServer(silent = true) {
-  if (!playerData.auth || !playerData.auth.loggedIn) return;
+  if (!playerData.auth || !playerData.auth.loggedIn || !playerData.auth.username) return;
+  // 기본 닉네임 중복 방지: 항상 로그인한 계정 이름 우선 사용
+  const activeName = (playerData.nickname && playerData.nickname !== '별수호자')
+    ? playerData.nickname
+    : playerData.auth.username;
+  playerData.nickname = activeName;
   const payload = {
     action: 'sync',
     playerId: playerData.playerId,
-    nickname: playerData.nickname,
+    nickname: activeName,
     pin4: playerData.auth.pin4 || '',
     title: playerData.equippedTitle || '',
     bestScore: playerData.bestScore,
@@ -5168,7 +5214,9 @@ function renderRankingTab() {
 function saveNickname() {
   const raw = document.getElementById('nickInput')?.value || '';
   const cleaned = raw.replace(/<[^>]*>/g, '').replace(/[<>'"`\\]/g, '').trim().slice(0, 18);
-  playerData.nickname = cleaned || '별수호자';
+  if (cleaned.length < 2) { showToast('닉네임은 2~18자로 입력해 주세요.', 'warn'); return; }
+  playerData.nickname = cleaned;
+  if (playerData.auth && playerData.auth.loggedIn) playerData.auth.username = cleaned;
   saveGame();
   syncRankingToServer(false).then(() => fetchRankings(liveRankState.sort)).then(renderLobbyTab);
   showToast(`닉네임이 "${playerData.nickname}"(으)로 저장되었습니다!`, 'good');
@@ -5397,27 +5445,40 @@ function renderAdminDashboard(currentNotice) {
       `<option value="${escapeHtml(p.playerId)}" ${adminSelectedTarget === p.playerId ? 'selected' : ''}>${p.online ? '🟢' : '⚪'} ${escapeHtml(p.nickname)} (${escapeHtml(p.playerId)})</option>`
     ).join('');
 
-  const playerRows = adminPlayersCache.length > 0 ? adminPlayersCache.map((p) => `
-    <div class="rank-row" style="padding:7px 9px;">
-      <div style="min-width:0; flex:1;">
-        <div style="font-weight:900; font-size:12.5px;">
-          ${p.inBattle ? '<span style="padding:1px 6px; border-radius:6px; background:#dc2626; color:#fff; font-size:10.5px; margin-right:4px;">🎮 전투 중</span>' : ''}
-          ${p.online ? '<span class="online-dot"></span><span style="color:#4ade80;">접속 중</span>' : '<span style="color:#94a3b8;">오프라인</span>'}
-          · ${escapeHtml(p.nickname)}
-          <span style="padding:1px 6px; border-radius:6px; background:#1e293b; border:1px solid #38bdf8; color:#7dd3fc; font-size:10.5px; margin-left:4px;">🔑 PIN: ${escapeHtml(p.pin4 || '----')}</span>
-          ${p.pendingGiftCount > 0 ? `<span style="color:#fde047; font-size:11px;">(🎁대기 ${p.pendingGiftCount})</span>` : ''}
+  const playerRows = adminPlayersCache.length > 0 ? adminPlayersCache.map((p) => {
+    const cardCls = p.inBattle ? 'battle' : (p.online ? 'online' : '');
+    const statusBadge = p.inBattle
+      ? `<span class="adm-status-pill bat">🎮 전투 중</span>`
+      : (p.online ? `<span class="adm-status-pill on"><span class="online-dot" style="margin:0;"></span>접속 중</span>`
+                  : `<span class="adm-status-pill off">⚪ 오프라인</span>`);
+    const pinLabel = p.pin4 && p.pin4 !== '----' ? `🔑 PIN ${escapeHtml(p.pin4)}` : `🔑 미등록(구버전)`;
+    return `
+      <div class="adm-player-card ${cardCls}">
+        <div class="adm-p-head">
+          <div class="adm-p-name-group">
+            ${statusBadge}
+            <span style="font-size:14.5px; font-weight:900; color:#fff;">${escapeHtml(p.nickname)}</span>
+            <span class="adm-pin-badge">${pinLabel}</span>
+          </div>
+          <span style="font-size:11px; color:#94a3b8; font-weight:700;">⏱️ ${formatAgo(p.lastSeen)}</span>
         </div>
-        <div style="font-size:10.5px; color:#94a3b8;">
-          ID: ${escapeHtml(p.playerId)} · 최근 ${formatAgo(p.lastSeen)} · ⭐${(p.bestScore || 0).toLocaleString()} · ♾️${p.bestEndless || 0}W · 📖${p.storyCleared || 0}/${STORY_STAGES.length}
+        <div class="adm-p-stats">
+          <div class="adm-stat-chip" style="color:#fde047;">⭐ ${(p.bestScore || 0).toLocaleString()}</div>
+          <div class="adm-stat-chip" style="color:#7dd3fc;">♾️ ${p.bestEndless || 0}W</div>
+          <div class="adm-stat-chip" style="color:#86efac;">📖 ${p.storyCleared || 0}/${STORY_STAGES.length}</div>
+          <div class="adm-stat-chip" style="color:#f9a8d4;">🎁 대기 ${p.pendingGiftCount || 0}</div>
+        </div>
+        <div class="adm-p-foot">
+          <span class="adm-p-id">ID: ${escapeHtml(p.playerId)}</span>
+          <div style="display:flex; gap:5px;">
+            <button class="rbx-btn sm cyan" onclick="openSpectateModal('${escapeHtml(p.playerId)}','${escapeHtml(p.nickname)}')">👁️ 관전/보스</button>
+            <button class="rbx-btn sm gold" onclick="adminPickGiftTarget('${escapeHtml(p.playerId)}')">🎁 선물</button>
+            <button class="rbx-btn sm red" onclick="adminDeletePlayer('${escapeHtml(p.playerId)}')">🗑️ 삭제</button>
+          </div>
         </div>
       </div>
-      <div style="display:flex; gap:4px; flex-wrap:wrap;">
-        <button class="rbx-btn sm cyan" onclick="openSpectateModal('${escapeHtml(p.playerId)}','${escapeHtml(p.nickname)}')">👁️ 관전/보스</button>
-        <button class="rbx-btn sm gold" onclick="adminPickGiftTarget('${escapeHtml(p.playerId)}')">🎁 지급</button>
-        <button class="rbx-btn sm red" onclick="adminDeletePlayer('${escapeHtml(p.playerId)}')">🗑️</button>
-      </div>
-    </div>
-  `).join('') : '<div style="font-size:12px; color:#94a3b8; padding:8px;">아직 접속한 플레이어가 없습니다.</div>';
+    `;
+  }).join('') : '<div style="font-size:12px; color:#94a3b8; padding:12px; text-align:center;">아직 접속한 플레이어가 없습니다.</div>';
 
   openModal(`
     <div class="rbx-ribbon purple">
@@ -5474,7 +5535,7 @@ function renderAdminDashboard(currentNotice) {
       <div style="font-weight:900; font-size:13px; color:#7dd3fc;">👥 실제 접속자 / 과거 접속자 관리</div>
       <button class="rbx-btn sm dark" onclick="adminDeletePlayer('ALL_OFFLINE')">🧹 오프라인 정리</button>
     </div>
-    <div style="max-height:220px; overflow-y:auto;">${playerRows}</div>
+    <div style="max-height:280px; overflow-y:auto; padding-right:2px;">${playerRows}</div>
   `);
 }
 
