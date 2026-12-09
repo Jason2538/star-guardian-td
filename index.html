@@ -711,8 +711,8 @@ input, textarea, select { user-select: text; font-family: inherit; }
 
     <!-- 우측 3D 카메라 컨트롤 -->
     <div class="battle-right-controls">
-      <button class="cam-btn" title="좌회전" onclick="nudgeCamera(-0.35, 0, 0)">↺</button>
-      <button class="cam-btn" title="우회전" onclick="nudgeCamera(0.35, 0, 0)">↻</button>
+      <button class="cam-btn" title="좌회전" onclick="nudgeCamera(0.35, 0, 0)">↺</button>
+      <button class="cam-btn" title="우회전" onclick="nudgeCamera(-0.35, 0, 0)">↻</button>
       <button class="cam-btn" title="확대" onclick="nudgeCamera(0, 0, 0.28)">➕</button>
       <button class="cam-btn" title="축소" onclick="nudgeCamera(0, 0, -0.25)">➖</button>
       <button class="cam-btn" title="카메라 초기화" onclick="resetCamera()">🎯</button>
@@ -4378,56 +4378,78 @@ function handleCanvasTap(clientX, clientY) {
 
 function initBattleInputs() {
   const canvas = document.getElementById('gameCanvas');
-  let dragging = false, moved = false, startX = 0, startY = 0, lastX = 0, lastY = 0;
-  let pinchDist = 0;
+  let camPointerId = null;
+  let moved = false, startX = 0, startY = 0, lastX = 0, lastY = 0;
+  let isPinching = false, pinchDist = 0;
+  const activeTouches = new Map();
 
   canvas.addEventListener('pointerdown', (e) => {
-    dragging = true; moved = false;
-    startX = lastX = e.clientX; startY = lastY = e.clientY;
+    activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activeTouches.size >= 2) {
+      // 두 손가락 핀치 줌 시작 시 회전 일시 중지 (화면 튐 방지)
+      isPinching = true;
+      camPointerId = null;
+      const pts = [...activeTouches.values()];
+      pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      return;
+    }
+    if (camPointerId === null) {
+      camPointerId = e.pointerId;
+      moved = false;
+      startX = lastX = e.clientX;
+      startY = lastY = e.clientY;
+    }
   });
 
   window.addEventListener('pointermove', (e) => {
     if (!battle) return;
-    if (dragging) {
+    if (activeTouches.has(e.pointerId)) {
+      activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (isPinching && activeTouches.size >= 2) {
+      const pts = [...activeTouches.values()];
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinchDist > 0) nudgeCamera(0, 0, (d - pinchDist) * 0.0052);
+      pinchDist = d;
+      return;
+    }
+    if (camPointerId === e.pointerId) {
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
-      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 6) moved = true;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 7) moved = true;
       if (moved) {
-        nudgeCamera(dx * 0.0072, dy * 0.0055, 0);
+        // 자연스러운 손잡이 방향: 오른쪽으로 드래그 -> 보드 앞면이 오른쪽으로 따라 회전 (-dx)
+        const invX = playerData?.settings?.invertCamX ? 1 : -1;
+        const invY = playerData?.settings?.invertCamY ? -1 : 1;
+        nudgeCamera(dx * 0.0068 * invX, dy * 0.0046 * invY, 0);
       }
       lastX = e.clientX; lastY = e.clientY;
-    } else {
+    } else if (camPointerId === null && e.pointerType === 'mouse') {
       battle.hoverSlot = pickBoardSlot(e.clientX, e.clientY);
     }
   });
 
-  window.addEventListener('pointerup', (e) => {
-    if (!dragging) return;
-    dragging = false;
-    if (!moved && e.target === canvas) {
-      handleCanvasTap(e.clientX, e.clientY);
+  const endPointer = (e) => {
+    activeTouches.delete(e.pointerId);
+    if (activeTouches.size < 2) {
+      isPinching = false;
+      pinchDist = 0;
     }
-  });
+    if (camPointerId === e.pointerId) {
+      camPointerId = null;
+      if (!moved && e.target === canvas) {
+        handleCanvasTap(e.clientX, e.clientY);
+      }
+    }
+  };
+  window.addEventListener('pointerup', endPointer);
+  window.addEventListener('pointercancel', endPointer);
 
   canvas.addEventListener('wheel', (e) => {
     if (!battle) return;
     e.preventDefault();
     nudgeCamera(0, 0, e.deltaY < 0 ? 0.16 : -0.15);
   }, { passive: false });
-
-  // 모바일 핀치 줌
-  canvas.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) {
-      pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-    }
-  }, { passive: true });
-  canvas.addEventListener('touchmove', (e) => {
-    if (e.touches.length === 2) {
-      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-      nudgeCamera(0, 0, (d - pinchDist) * 0.005);
-      pinchDist = d;
-    }
-  }, { passive: true });
 
   // 키보드 (WASD/방향키 + 1~6 덱 선택 + Space/E/Q/R 스킬)
   window.addEventListener('keydown', (e) => {
@@ -6431,6 +6453,13 @@ function openSettingsModal() {
     <div class="insp-stat-row">
       <span>PC에서도 가상 조이스틱 표시</span>
       <button class="rbx-btn sm ${s.showDpadPc ? 'green' : 'dark'}" onclick="updateSettingToggle('showDpadPc', ${!s.showDpadPc})">${s.showDpadPc ? '표시' : '자동(모바일만)'}</button>
+    </div>
+    <div class="insp-stat-row">
+      <span>카메라 드래그 방향 반전</span>
+      <div style="display:flex; gap:4px;">
+        <button class="rbx-btn sm ${s.invertCamX ? 'gold' : 'dark'}" onclick="updateSettingToggle('invertCamX', ${!s.invertCamX})">좌우 ${s.invertCamX ? '반전' : '기본'}</button>
+        <button class="rbx-btn sm ${s.invertCamY ? 'gold' : 'dark'}" onclick="updateSettingToggle('invertCamY', ${!s.invertCamY})">상하 ${s.invertCamY ? '반전' : '기본'}</button>
+      </div>
     </div>
 
     <!-- 계정 · 이름 변경 · 백업 · 로그아웃 -->
